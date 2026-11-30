@@ -2691,7 +2691,7 @@ async function loadWorkflowGraphInEmbeddedComfy({ workflowGraph, comfyBaseUrl, w
 async function convertWorkflowGraphInEmbeddedComfy({ workflowGraph, comfyBaseUrl, waitForMs = 12000 }) {
   const frame = await findEmbeddedComfyFrame(comfyBaseUrl, waitForMs)
   if (!frame) {
-    throw new Error('Could not locate the embedded ComfyUI tab. Make sure the local ComfyUI server is running.')
+    throw new Error(EMBEDDED_COMFY_NO_PAGE_MESSAGE)
   }
 
   const script = `
@@ -2699,8 +2699,10 @@ async function convertWorkflowGraphInEmbeddedComfy({ workflowGraph, comfyBaseUrl
       const graphData = ${JSON.stringify(workflowGraph)};
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+      // A page that is still loading gets time to finish instead of failing.
+      const deadline = Date.now() + ${EMBEDDED_COMFY_APP_WAIT_MS};
       let comfyApp = globalThis.app || globalThis.__COMFYUI_APP__ || null;
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      while (true) {
         if (!comfyApp) {
           try {
             const appModule = await import('/scripts/app.js');
@@ -2710,12 +2712,13 @@ async function convertWorkflowGraphInEmbeddedComfy({ workflowGraph, comfyBaseUrl
           }
         }
         if (comfyApp?.loadGraphData && comfyApp?.graphToPrompt) break;
+        if (Date.now() >= deadline) break;
         await sleep(250);
         comfyApp = comfyApp || globalThis.app || globalThis.__COMFYUI_APP__ || null;
       }
 
       if (!comfyApp?.loadGraphData || !comfyApp?.graphToPrompt) {
-        return { success: false, error: 'ComfyUI frontend app is not ready yet.' };
+        return { success: false, error: ${JSON.stringify(EMBEDDED_COMFY_NOT_LOADED_MESSAGE)} };
       }
 
       try {
@@ -2739,6 +2742,39 @@ async function convertWorkflowGraphInEmbeddedComfy({ workflowGraph, comfyBaseUrl
   }
 
   return result
+}
+
+// What the workflow converter needs besides a running ComfyUI server: the
+// ComfyUI page inside Velorn's own ComfyUI tab. That page only exists while a
+// project is open, and it must have finished loading.
+const EMBEDDED_COMFY_APP_WAIT_MS = 20000
+const EMBEDDED_COMFY_NEXT_STEP = 'Open a project in Velorn, open the ComfyUI tab once and wait until its graph is showing, then try again. If the tab stays blank, press Reload there.'
+const EMBEDDED_COMFY_NO_PAGE_MESSAGE = `Velorn's ComfyUI tab has no ComfyUI page loaded, so the workflow cannot be converted yet. ${EMBEDDED_COMFY_NEXT_STEP}`
+const EMBEDDED_COMFY_NOT_LOADED_MESSAGE = `The ComfyUI page in Velorn's ComfyUI tab has not finished loading, so the workflow cannot be converted yet. ${EMBEDDED_COMFY_NEXT_STEP}`
+
+// Read-only check of the same things convertWorkflowGraphInEmbeddedComfy
+// needs, so a preview can say honestly whether an apply would work right now.
+async function probeEmbeddedComfyFrontend({ comfyBaseUrl, waitForMs = 0 } = {}) {
+  const frame = await findEmbeddedComfyFrame(comfyBaseUrl, Math.max(0, Math.min(Number(waitForMs) || 0, 5000)))
+  if (!frame) return { frontendReady: false, frameFound: false, reason: EMBEDDED_COMFY_NO_PAGE_MESSAGE }
+  let ready = false
+  try {
+    ready = await frame.executeJavaScript(`
+      (async () => {
+        let comfyApp = globalThis.app || globalThis.__COMFYUI_APP__ || null;
+        if (!comfyApp) {
+          try {
+            const appModule = await import('/scripts/app.js');
+            comfyApp = appModule?.app || globalThis.app || globalThis.__COMFYUI_APP__ || null;
+          } catch (_) { /* still loading */ }
+        }
+        return Boolean(comfyApp?.loadGraphData && comfyApp?.graphToPrompt);
+      })()
+    `, false) === true
+  } catch { ready = false }
+  return ready
+    ? { frontendReady: true, frameFound: true, reason: '' }
+    : { frontendReady: false, frameFound: true, reason: EMBEDDED_COMFY_NOT_LOADED_MESSAGE }
 }
 
 // Captures whatever graph is CURRENTLY open in the embedded ComfyUI tab —
@@ -3294,8 +3330,6 @@ function deriveWorkflowIdFromFile(filename = '') {
     image_bytedance_seedream_5_0_lite_image_edit: 'seedream-5-lite-image-edit',
     image_ernie_image_turbo: 'ernie-image-turbo',
     image_flux2_text_to_image: 'flux2-text-to-image',
-    image_longcat_image_edit: 'longcat-image-edit',
-    image_longcat_text_to_image: 'longcat-text-to-image',
     image_qwen_image_edit_2509: 'image-edit',
     image_qwen_image_edit_2509_model_and_product: 'image-edit-model-product',
     image_z_image_turbo: 'z-image-turbo',
@@ -6214,6 +6248,13 @@ ipcMain.handle('comfyui:loadWorkflowGraph', async (event, payload = {}) => {
 
 ipcMain.handle('comfyui:convertWorkflowGraph', async (event, payload = {}) => {
   try {
+    // Readiness question only: nothing is loaded into ComfyUI or converted.
+    if (payload?.probeOnly === true) {
+      return { success: true, ...(await probeEmbeddedComfyFrontend({
+        comfyBaseUrl: payload.comfyBaseUrl || 'http://127.0.0.1:8188',
+        waitForMs: payload.waitForMs,
+      })) }
+    }
     if (!payload?.workflowGraph || typeof payload.workflowGraph !== 'object') {
       return { success: false, error: 'Missing ComfyUI workflow graph payload.' }
     }

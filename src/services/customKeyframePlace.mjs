@@ -74,3 +74,11 @@ export function switchOffUnusedPictureInputs(workflow, unusedNodeIds = [], nodeI
   }
   return { workflow: next, switchedOff: unused, loose }
 }
+
+// Can this workflow make a picture when its starting picture is left out?
+// True when taking that Load Image node out still leaves the node that saves
+// the result: whatever used the picture only accepted it as an extra.
+export function runsWithoutPicture(workflow, pictureNodeId, nodeInfo = {}, outputNodeId = '') {
+  if (!workflow || !pictureNodeId || !outputNodeId) return false
+  return switchOffUnusedPictureInputs(workflow, [pictureNodeId], nodeInfo, [outputNodeId]).switchedOff.length > 0
+}

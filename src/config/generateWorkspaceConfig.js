@@ -47,7 +47,6 @@ export const WORKFLOWS = {
   image: [
     { id: CUSTOM_GENERATE_IMAGE_WORKFLOW_ID, label: 'Custom Image Workflow', needsImage: false, description: 'Run your own ComfyUI image graph from Generate' },
     { id: 'z-image-turbo', label: 'Text to Image (Z Image Turbo)', needsImage: false, description: 'Generate image from text prompt using Z Image Turbo' },
-    { id: 'longcat-text-to-image', label: 'Text to Image (LongCat)', needsImage: false, description: 'Generate image with local LongCat' },
     { id: 'ernie-image-turbo', label: 'Text to Image (Ernie Turbo)', needsImage: false, description: 'Generate image with local Ernie Image Turbo' },
     { id: 'flux2-text-to-image', label: 'Text to Image (Flux 2)', needsImage: false, description: 'Generate image with local Flux 2' },
     { id: 'nano-banana-2', label: 'Nano Banana 2 Image Edit (Cloud)', needsImage: false, description: 'Cloud image generation and reference editing with Nano Banana 2' },
@@ -58,7 +57,6 @@ export const WORKFLOWS = {
     { id: 'multi-angles', label: 'Multiple Angles (Characters)', needsImage: true, description: 'Generate 8 camera angles from one character image' },
     { id: 'multi-angles-scene', label: 'Multiple Angles (Scenes)', needsImage: true, description: 'Generate 8 camera angles from one scene image' },
     { id: 'image-edit', label: 'Image Edit', needsImage: true, description: 'Edit image with text prompt (e.g. remove person on left, change color of car)' },
-    { id: 'longcat-image-edit', label: 'LongCat Image Edit', needsImage: true, description: 'Edit image with local LongCat' },
   ],
   audio: [
     { id: 'music-gen-yue2', label: 'Music Generation (YuE2)', needsImage: false, description: 'Generate local songs from style and lyrics with YuE2' },
@@ -374,10 +372,8 @@ const WORKFLOW_DISPLAY_LABELS = Object.freeze({
   'gpt-image-2-t2i': 'GPT Image 2',
   'gpt-image-2-edit': 'GPT Image 2 Edit',
   [GPT_IMAGE_2_UGC_KEYFRAME_WORKFLOW_ID]: 'GPT Image 2 UGC Keyframes',
-  'longcat-text-to-image': 'LongCat Text to Image',
   'ernie-image-turbo': 'Ernie Image Turbo',
   'flux2-text-to-image': 'Flux 2 Text to Image',
-  'longcat-image-edit': 'LongCat Image Edit',
   'google-gemini-flash-lite': 'Prompt Helper (Gemini 3.1 Flash Lite)',
   'sonilo-v2m': 'Sonilo Video to Music',
   'music-gen-yue2': 'Music Generation (YuE2)',
@@ -429,12 +425,6 @@ const WORKFLOW_HARDWARE = Object.freeze({
     minimumVramGb: 8,
     recommendedVramGb: 10,
   },
-  'longcat-text-to-image': {
-    tierId: 'standard',
-    runtime: 'local',
-    minimumVramGb: 12,
-    recommendedVramGb: 16,
-  },
   'ernie-image-turbo': {
     tierId: 'standard',
     runtime: 'local',
@@ -465,12 +455,6 @@ const WORKFLOW_HARDWARE = Object.freeze({
     runtime: 'local',
   },
   'image-edit': {
-    tierId: 'standard',
-    runtime: 'local',
-    minimumVramGb: 12,
-    recommendedVramGb: 16,
-  },
-  'longcat-image-edit': {
     tierId: 'standard',
     runtime: 'local',
     minimumVramGb: 12,

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
 import { applyImportedWorkflowBindings } from '../src/services/importedWorkflowBindings.js'
 import { buildApiWorkflowMetadata } from '../electron/workflowApiGraph.mjs'
+import * as comboChoices from '../src/services/comfyComboChoices.mjs'
 
 const require = createRequire(import.meta.url)
 const { transformSync } = require('esbuild')
@@ -28,6 +29,7 @@ function dependencies({ spec = [['ltx-upscaler.safetensors']], exists = false, c
     window: { electronAPI: { getSetting: async () => '/synthetic/ComfyUI',
       checkWorkflowSetupFiles: async request => { state.diskChecks.push(request); return { success: true, results: request.files.map(() => ({ exists })) } } } },
     require: name => {
+      if (name.endsWith('comfyComboChoices.mjs')) return comboChoices
       if (name === 'jsonata') return () => ({ evaluate: async () => null })
       if (name === './comfyui') return { comfyui: { getObjectInfo: async () => {
         state.metadataReads++

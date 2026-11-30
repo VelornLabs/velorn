@@ -139,9 +139,6 @@ const MCP_PROMPT_BATCH_WORKFLOW_ALIASES = new Map([
   ['zimageturbo', 'z-image-turbo'],
   ['zturbo', 'z-image-turbo'],
   ['z', 'z-image-turbo'],
-  ['longcat', 'longcat-text-to-image'],
-  ['longcatt2i', 'longcat-text-to-image'],
-  ['longcatimage', 'longcat-text-to-image'],
   ['ernie', 'ernie-image-turbo'],
   ['ernieturbo', 'ernie-image-turbo'],
   ['ernieimage', 'ernie-image-turbo'],
@@ -200,12 +197,6 @@ const MCP_PROMPT_BATCH_SUPPORTED_WORKFLOWS = new Map([
     // form with assetFieldIds.image — the workflows[] cartesian form has no
     // way to carry per-job assets.
     requiresInputImage: true,
-    defaultResolution: { width: 1280, height: 720 },
-  }],
-  ['longcat-text-to-image', {
-    label: 'LongCat Text to Image',
-    category: 'image',
-    outputType: 'image',
     defaultResolution: { width: 1280, height: 720 },
   }],
   ['ernie-image-turbo', {
@@ -1466,6 +1457,74 @@ function clampMcpAdjustmentNumber(value, min, max, fallback = 0) {
   return Math.max(min, Math.min(max, parsed))
 }
 
+const MCP_ADJUSTMENT_COLOR_KEYS = ['brightness', 'contrast', 'saturation', 'gain', 'gamma', 'offset', 'hue']
+const MCP_ADJUSTMENT_GLOBAL_KEYS = [...MCP_ADJUSTMENT_COLOR_KEYS, 'blur']
+const MCP_ADJUSTMENT_GROUP_KEYS = ['shadows', 'midtones', 'highlights']
+const MCP_LUT_USAGE = 'Pass adjustments.lut as { lutId, amount } with a lutId from list_luts. File paths cannot be used here; import the .cube file with the Look (LUT) control in the Velorn Inspector first.'
+
+function normalizeMcpLutSetting(lut) {
+  const lutId = lut && typeof lut === 'object' && typeof lut.lutId === 'string' ? lut.lutId.trim() : ''
+  if (!lutId) return null
+  return { lutId, amount: clampMcpAdjustmentNumber(lut.amount, 0, 100, 100) }
+}
+
+// Nothing inside `adjustments` may vanish without a word: every key that is
+// unknown or unusable is reported back to the agent. The call still succeeds.
+function collectMcpAdjustmentWarnings(args = {}) {
+  const warnings = []
+  const ignored = []
+  const ignore = (path, message) => {
+    ignored.push(path)
+    warnings.push(message)
+  }
+  const checkNumber = (path, value) => {
+    if (value === undefined || value === null || Number.isFinite(Number(value))) return
+    ignore(path, `${path} must be a number; the value was ignored.`)
+  }
+  const checkGroup = (path, group) => {
+    if (group === undefined || group === null) return
+    if (typeof group !== 'object' || Array.isArray(group)) {
+      ignore(path, `${path} must be an object with ${MCP_ADJUSTMENT_COLOR_KEYS.join(', ')}; it was ignored.`)
+      return
+    }
+    for (const key of Object.keys(group)) {
+      if (MCP_ADJUSTMENT_COLOR_KEYS.includes(key)) checkNumber(`${path}.${key}`, group[key])
+      else ignore(`${path}.${key}`, `${path}.${key} is not a supported setting and was ignored. Supported: ${MCP_ADJUSTMENT_COLOR_KEYS.join(', ')}.`)
+    }
+  }
+  if (args.adjustments !== undefined && args.adjustments !== null && (typeof args.adjustments !== 'object' || Array.isArray(args.adjustments))) {
+    ignore('adjustments', 'adjustments must be an object; it was ignored.')
+  }
+  const source = args.adjustments && typeof args.adjustments === 'object' && !Array.isArray(args.adjustments) ? args.adjustments : {}
+  for (const key of Object.keys(source)) {
+    const path = `adjustments.${key}`
+    if (MCP_ADJUSTMENT_GLOBAL_KEYS.includes(key)) checkNumber(path, source[key])
+    else if (MCP_ADJUSTMENT_GROUP_KEYS.includes(key)) checkGroup(path, source[key])
+    else if (key === 'lut') {
+      const lut = source.lut
+      if (lut === undefined || lut === null) continue
+      if (!normalizeMcpLutSetting(lut)) {
+        ignore(path, `adjustments.lut was ignored, so no LUT is applied. ${MCP_LUT_USAGE}`)
+        continue
+      }
+      for (const lutKey of Object.keys(lut)) {
+        if (lutKey === 'lutId') continue
+        if (lutKey === 'amount') checkNumber('adjustments.lut.amount', lut.amount)
+        else ignore(`adjustments.lut.${lutKey}`, `adjustments.lut.${lutKey} is not supported and was ignored. ${MCP_LUT_USAGE}`)
+      }
+    } else {
+      ignore(path, `${path} is not a supported adjustment setting and was ignored. Supported: ${[...MCP_ADJUSTMENT_GLOBAL_KEYS, 'lut', ...MCP_ADJUSTMENT_GROUP_KEYS].join(', ')}.`)
+    }
+  }
+  for (const key of MCP_ADJUSTMENT_GLOBAL_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(args, key)) checkNumber(key, args[key])
+  }
+  for (const group of MCP_ADJUSTMENT_GROUP_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(args, group)) checkGroup(group, args[group])
+  }
+  return { warnings, ignored }
+}
+
 function buildMcpAdjustmentSettings(args = {}) {
   const source = args.adjustments && typeof args.adjustments === 'object' ? args.adjustments : {}
   const groupDefaults = {
@@ -1502,6 +1561,7 @@ function buildMcpAdjustmentSettings(args = {}) {
     offset: clampMcpAdjustmentNumber(merged.offset, -100, 100, 0),
     hue: clampMcpAdjustmentNumber(merged.hue, -180, 180, 0),
     blur: clampMcpAdjustmentNumber(merged.blur, 0, 50, 0),
+    lut: normalizeMcpLutSetting(merged.lut),
     shadows: normalizeGroup(merged.shadows || groupDefaults),
     midtones: normalizeGroup(merged.midtones || groupDefaults),
     highlights: normalizeGroup(merged.highlights || groupDefaults),
@@ -2747,12 +2807,13 @@ function buildAiReviewPasses(snapshot) {
         title: 'Adjustment Layer Pass',
         goal: 'Create a top adjustment clip that applies color, blur, GLSL effects, or keyframed looks to multiple clips below it.',
         prompt: 'Preview the adjustment layer timing, track, color/blur settings, transform, and keyframes first. After I approve, create the adjustment clip. If I ask for an effect such as vignette, camera shake, directional blur, film grain, or VHS over several clips, create the adjustment clip first, then add/update GLSL effects on that adjustment clip.',
-        tools: ['get_timeline', 'add_adjustment_clip', 'add_glsl_effect', 'update_glsl_effect', 'set_clip_keyframes'],
+        tools: ['get_timeline', 'list_luts', 'add_adjustment_clip', 'add_glsl_effect', 'update_glsl_effect', 'set_clip_keyframes'],
         safeDefaults: {
           previewOnlyFirst: true,
           createTrack: true,
           defaultDurationSeconds: 5,
-          supportedAdjustmentKeys: ['brightness', 'contrast', 'saturation', 'gain', 'gamma', 'offset', 'hue', 'blur', 'shadows', 'midtones', 'highlights'],
+          supportedAdjustmentKeys: ['brightness', 'contrast', 'saturation', 'gain', 'gamma', 'offset', 'hue', 'blur', 'lut', 'shadows', 'midtones', 'highlights'],
+          lutUsage: 'Use list_luts for LUT ids, then pass adjustments.lut as { lutId, amount }.',
           supportedKeyframes: MCP_CLIP_KEYFRAME_PROPERTIES,
         },
       },
@@ -9743,7 +9804,7 @@ function createToolDefinitions() {
     },
     {
       name: 'add_adjustment_clip',
-      description: 'Preview or create a Velorn adjustment clip on a video track. Adjustment clips apply color/blur/GLSL/keyframed effects to clips below them. Use previewOnly first; applying is undoable in Velorn.',
+      description: 'Preview or create a Velorn adjustment clip on a video track. Adjustment clips apply color/blur/LUT/GLSL/keyframed effects to clips below them. For a LUT look, call list_luts and pass adjustments.lut as { lutId, amount }. Settings that cannot be used are never dropped silently: they come back in warnings and ignoredAdjustmentKeys. Use previewOnly first; applying is undoable in Velorn.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -9760,7 +9821,18 @@ function createToolDefinitions() {
           enabled: { type: 'boolean', description: 'Whether the new adjustment clip is enabled. Defaults to true.' },
           adjustments: {
             type: 'object',
-            description: 'Initial color/blur settings. Global keys: brightness, contrast, saturation, gain, gamma, offset, hue, blur. Tonal groups: shadows, midtones, highlights.',
+            description: 'Initial color/blur/LUT settings. Global keys: brightness, contrast, saturation, gain, gamma, offset, hue, blur. Tonal groups: shadows, midtones, highlights. LUT: lut as { lutId, amount } with a lutId from list_luts (file paths are not accepted). Unsupported keys are ignored and reported in warnings.',
+            properties: {
+              lut: {
+                type: 'object',
+                description: 'A 3D LUT from the Velorn LUT library. Use list_luts to find lutId.',
+                properties: {
+                  lutId: { type: 'string', description: 'LUT id from list_luts.' },
+                  amount: { type: 'number', description: 'LUT strength, 0 to 100. Defaults to 100.' },
+                },
+                required: ['lutId'],
+              },
+            },
           },
           brightness: { type: 'number', description: 'Exposure/brightness, -100 to 100.' },
           contrast: { type: 'number', description: 'Contrast, -100 to 100.' },
@@ -10360,6 +10432,14 @@ function createToolDefinitions() {
           previewOnly: { type: 'boolean', description: 'When true, returns the planned update without changing the timeline.' },
         },
         required: ['clipId'],
+      },
+    },
+    {
+      name: 'list_luts',
+      description: 'List the 3D LUTs in the Velorn LUT library with their lutId, name, and size. Read-only. Use a returned lutId in add_adjustment_clip as adjustments.lut = { lutId, amount }. LUTs are added to the library with the Look (LUT) import button in the Velorn Inspector.',
+      inputSchema: {
+        type: 'object',
+        properties: {},
       },
     },
     {
@@ -11005,6 +11085,7 @@ class ComfyStudioMcpServer {
       'list_comfystudio_workflows',
       'inspect_comfystudio_workflow',
       'list_glsl_effects',
+      'list_luts',
       'import_comfyui_workflow',
       'open_comfyui_workflow',
       'install_workflow_setup',
@@ -11415,6 +11496,8 @@ class ComfyStudioMcpServer {
         return this.updateShapeClip(snapshot, args)
       case 'list_glsl_effects':
         return this.listGlslEffects(args)
+      case 'list_luts':
+        return this.listLuts(args)
       case 'add_glsl_effect':
         return this.addGlslEffect(snapshot, args)
       case 'update_glsl_effect':
@@ -14584,11 +14667,31 @@ class ComfyStudioMcpServer {
       keyframes: plan.keyframes,
     }
 
+    const { warnings, ignored } = collectMcpAdjustmentWarnings(args)
+    const reportWarnings = (extra = []) => {
+      const all = [...new Set([...warnings, ...(Array.isArray(extra) ? extra : [])].map(String))]
+      return {
+        ...(all.length > 0 ? { warnings: all } : {}),
+        ...(ignored.length > 0 ? { ignoredAdjustmentKeys: ignored } : {}),
+      }
+    }
+
     if (args.previewOnly !== false) {
+      const previewWarnings = []
+      if (plan.adjustments.lut && this.performAction) {
+        try {
+          const library = await this.performAction({ action: 'list_luts', payload: {} })
+          const known = (Array.isArray(library?.luts) ? library.luts : []).some((lut) => lut?.lutId === plan.adjustments.lut.lutId)
+          if (!known) previewWarnings.push(`adjustments.lut.lutId "${plan.adjustments.lut.lutId}" is not in the Velorn LUT library, so no LUT would be applied. ${MCP_LUT_USAGE}`)
+        } catch (_) {
+          previewWarnings.push('The LUT library could not be checked for this preview; the lutId is verified when the clip is created.')
+        }
+      }
       return textResult({
         previewOnly: true,
         action: 'add_adjustment_clip',
         message: 'Adjustment clip creation plan only. No timeline change was made.',
+        ...reportWarnings(previewWarnings),
         plan,
         suggestedApplyCall: {
           tool: 'add_adjustment_clip',
@@ -14610,6 +14713,7 @@ class ComfyStudioMcpServer {
       success: true,
       action: 'add_adjustment_clip',
       message: 'Adjustment clip created through Velorn.',
+      ...reportWarnings(result?.warnings),
       plan,
       result,
     })
@@ -14875,6 +14979,21 @@ class ComfyStudioMcpServer {
       before: summarizeShapeClipForMcp(resolved.clip),
       result,
     })
+  }
+
+  async listLuts(args = {}) {
+    if (!this.performAction) {
+      return errorResult('MCP LUT bridge is not available. Restart Velorn and try again.')
+    }
+    try {
+      const result = await this.performAction({
+        action: 'list_luts',
+        payload: args,
+      })
+      return textResult(result)
+    } catch (error) {
+      return errorResult(`Could not list LUTs: ${error?.message || String(error)}`)
+    }
   }
 
   async listGlslEffects(args = {}) {

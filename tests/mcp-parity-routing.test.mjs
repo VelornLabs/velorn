@@ -15,7 +15,7 @@ function harness(performAction) {
 test('public tool names are unique and parity definitions fully replace legacy schemas', () => {
   const server = harness(async () => ({}))
   assert.equal(server.tools.length, new Set(server.tools.map(tool => tool.name)).size)
-  assert.equal(server.tools.length, 197)
+  assert.equal(server.tools.length, 198)
   for (const tool of routerTools.tools) assert.ok(server.tools.some(entry => entry.name === tool.name))
   assert.ok(server.tools.some(tool => tool.name === 'request_comfy_cloud_setup'))
   assert.ok(server.tools.some(tool => tool.name === 'get_comfy_cloud_setup_status'))

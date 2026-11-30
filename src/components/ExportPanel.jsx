@@ -1283,6 +1283,9 @@ function ExportPanel({ active = true }) {
             type: a.type,
             name: a.name,
             isImported: a.isImported,
+            // The picture's size decides whether a clip hides the layers under it.
+            width: a.width,
+            height: a.height,
             settings: a.settings,
             duration: a.duration,
             proxyPath: a.proxyPath,

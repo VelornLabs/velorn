@@ -170,7 +170,7 @@ test('Router malformed apply cannot implicitly prepare a plan in either connecte
 test('exposes all live definitions with only host-managed editing controls projected, no alias expansion', async () => {
   const f = await fixture()
   const tools = await f.session.listTools()
-  assert.equal(tools.length, 197)
+  assert.equal(tools.length, 198)
   assert.ok(tools.some(tool => tool.name === 'request_comfy_cloud_setup'))
   assert.ok(tools.some(tool => tool.name === 'get_comfy_cloud_setup_status'))
   assert.deepEqual(tools, f.server.tools.map(projectConnectedAgentTool))

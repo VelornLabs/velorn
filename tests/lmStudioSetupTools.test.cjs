@@ -60,10 +60,10 @@ test('security guidance distinguishes application install, model download, nativ
   assert.match(load, /Returns background loading status/)
 })
 
-test('all five tools use the shared 197-entry catalog and dispatch without a project or renderer action', async () => {
+test('all five tools use the shared 198-entry catalog and dispatch without a project or renderer action', async () => {
   const f = fixture()
   assert.equal(f.server.lastSnapshot, null); assert.deepEqual(f.calls, [])
-  assert.equal(f.server.tools.length, 197); assert.equal(new Set(f.server.tools.map(tool => tool.name)).size, 197)
+  assert.equal(f.server.tools.length, 198); assert.equal(new Set(f.server.tools.map(tool => tool.name)).size, 198)
   for (const tool of catalog.tools) {
     assert.deepEqual(f.server.tools.find(item => item.name === tool.name), tool)
     const result = await f.server.callTool(tool.name, args(tool.name))

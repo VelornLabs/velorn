@@ -398,15 +398,57 @@ async function probeModelSizes(models) {
 }
 
 /**
+ * Ask the desktop app whether the ComfyUI page in Velorn's ComfyUI tab can
+ * convert a workflow right now. Read-only. frontendReady is null when it
+ * cannot be asked (an older desktop build, or no desktop at all).
+ */
+export async function probeEmbeddedComfyFrontend() {
+  const api = typeof window !== 'undefined' ? window.electronAPI : null
+  if (!api?.convertComfyWorkflowGraph) return { frontendReady: null, reason: '' }
+  try {
+    const result = await api.convertComfyWorkflowGraph({
+      probeOnly: true,
+      comfyBaseUrl: getLocalComfyConnectionSync().httpBase,
+    })
+    if (typeof result?.frontendReady !== 'boolean') return { frontendReady: null, reason: '' }
+    return { frontendReady: result.frontendReady, reason: String(result.reason || '') }
+  } catch {
+    return { frontendReady: null, reason: '' }
+  }
+}
+
+/**
+ * Whether applying the import could convert the workflow right now, and if
+ * not, why, in plain words. An unknown frontend state (null) does not block.
+ */
+export function describeConversionReadiness({ comfyUiConnected, unknownNodeTypes, frontend }) {
+  const frontendReady = comfyUiConnected ? (frontend?.frontendReady ?? null) : false
+  let conversionBlockedReason = null
+  if (!comfyUiConnected) {
+    conversionBlockedReason = 'ComfyUI is not running or cannot be reached. Start it, then preview again.'
+  } else if (!Array.isArray(unknownNodeTypes) || unknownNodeTypes.length > 0) {
+    conversionBlockedReason = 'This ComfyUI is missing some of the node types the workflow uses. Install the missing node packs and restart ComfyUI.'
+  } else if (frontendReady === false) {
+    conversionBlockedReason = frontend?.reason
+      || 'The ComfyUI page in Velorn\'s ComfyUI tab is not loaded. Open a project in Velorn, open the ComfyUI tab once and wait until its graph is showing, then try again.'
+  }
+  return { frontendReady, conversionPossibleNow: conversionBlockedReason === null, conversionBlockedReason }
+}
+
+/**
  * Preview engine for arbitrary workflow imports: everything worth knowing
  * before committing — node coverage, resolvable packs, model references and
  * which of them can actually be downloaded. No writes, no conversion, no
  * registration.
  */
-export async function analyzeWorkflowForImport(uiWorkflow, template, { modelUrlHints = [], objectInfo = null } = {}) {
+export async function analyzeWorkflowForImport(uiWorkflow, template, { modelUrlHints = [], objectInfo = null, probeFrontend = probeEmbeddedComfyFrontend } = {}) {
   const uiNodeTypes = collectUiNodeTypes(uiWorkflow)
   const comfyUiConnected = Boolean(objectInfo)
   const unknownNodeTypes = objectInfo ? uiNodeTypes.filter((type) => !objectInfo?.[type]) : null
+  // A running ComfyUI server is not enough: converting also needs the ComfyUI
+  // page in Velorn's ComfyUI tab. Only asked when the server answers.
+  const frontend = comfyUiConnected ? await probeFrontend() : { frontendReady: false, reason: '' }
+  const readiness = describeConversionReadiness({ comfyUiConnected, unknownNodeTypes, frontend })
 
   const { recipes: declaredPackRecipes, unresolved: unresolvedNodePacks } = await resolveNodePackRecipes(template)
   const { recipes: classPackRecipes, uncovered: uncoveredNodeTypes } = (unknownNodeTypes && unknownNodeTypes.length > 0)
@@ -473,7 +515,9 @@ export async function analyzeWorkflowForImport(uiWorkflow, template, { modelUrlH
     nodeTypes: uiNodeTypes,
     unknownNodeTypes,
     comfyUiConnected,
-    conversionPossibleNow: comfyUiConnected && Array.isArray(unknownNodeTypes) && unknownNodeTypes.length === 0,
+    frontendReady: readiness.frontendReady,
+    conversionPossibleNow: readiness.conversionPossibleNow,
+    conversionBlockedReason: readiness.conversionBlockedReason,
     nodePacks: { resolved: resolvedPacks, unresolved: unresolvedNodePacks, uncoveredNodeTypes },
     models,
     modelsMissingUrl: models.filter((model) => !model.downloadUrl).map((model) => model.filename),

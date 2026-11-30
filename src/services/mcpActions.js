@@ -14,6 +14,7 @@ import { generateColorMatteBlob } from '../utils/overlayGenerators'
 import { DEFAULT_SHAPE_PROPERTIES, getShapeDisplayName, normalizeShapeProperties } from '../utils/shapes'
 import { EFFECT_TYPES, getEffectPropertyId, getEffectTypeDefinition } from '../utils/effects'
 import { normalizeAdjustmentSettings } from '../utils/adjustments'
+import { getLoadedLut, listLoadedLuts, loadLutLibrary } from './lutLibrary'
 import { normalizeTrackMatte } from '../utils/trackMatte'
 import { DEFAULT_SHAPE_MASK, DEFAULT_SPLINE_POINTS, SHAPE_MASK_TYPES, normalizeShapeMask, normalizeSplinePoints } from '../utils/shapeMask'
 import { clampTrackPan, clampTrackVolume } from '../utils/audioTrackAudibility'
@@ -1148,6 +1149,40 @@ function normalizeAdjustmentClipSettings(payload = {}) {
     if (payload[group] && typeof payload[group] === 'object') source[group] = payload[group]
   }
   return normalizeAdjustmentSettings(source)
+}
+
+const MCP_LUT_USAGE = 'Pass adjustments.lut as { lutId, amount } with a lutId from list_luts. File paths cannot be used here; import the .cube file with the Look (LUT) control in the Velorn Inspector first.'
+
+// Say what was not used instead of dropping it silently. Never throws: the
+// clip is still created without the unusable setting.
+function collectAdjustmentClipWarnings(payload = {}, adjustments = {}) {
+  const warnings = []
+  const supported = ['brightness', 'contrast', 'saturation', 'gain', 'gamma', 'offset', 'hue', 'blur', 'lut', 'shadows', 'midtones', 'highlights']
+  const source = payload.adjustments && typeof payload.adjustments === 'object' ? payload.adjustments : {}
+  for (const key of Object.keys(source)) {
+    if (!supported.includes(key)) {
+      warnings.push(`adjustments.${key} is not a supported adjustment setting and was ignored. Supported: ${supported.join(', ')}.`)
+    }
+  }
+  if (source.lut !== undefined && source.lut !== null && !adjustments.lut) {
+    warnings.push(`adjustments.lut was ignored, so no LUT is applied. ${MCP_LUT_USAGE}`)
+  } else if (adjustments.lut && !getLoadedLut(adjustments.lut.lutId)) {
+    warnings.push(`adjustments.lut.lutId "${adjustments.lut.lutId}" is not in the Velorn LUT library, so no LUT was applied. ${MCP_LUT_USAGE}`)
+    adjustments.lut = null
+  }
+  return warnings
+}
+
+async function handleListLuts() {
+  await loadLutLibrary()
+  const luts = listLoadedLuts().map(({ id, name, size }) => ({ lutId: id, name, size }))
+  return {
+    luts,
+    count: luts.length,
+    usage: luts.length > 0
+      ? 'Pass adjustments.lut = { lutId, amount 0-100 } to add_adjustment_clip.'
+      : 'The Velorn LUT library is empty. Import a .cube file with the Look (LUT) control in the Inspector, then call list_luts again.',
+  }
 }
 
 function normalizeEffectLookupKey(value) {
@@ -2445,6 +2480,8 @@ async function handleImportComfyUiWorkflow(payload = {}) {
   if (previewOnly) {
     const analysis = await analyzeWorkflowForImport(uiWorkflow, template, { modelUrlHints, objectInfo })
     const notes = []
+    // The ComfyUI page inside Velorn does the conversion on apply; say so now if it is not loaded.
+    if (comfyUiConnected && analysis.frontendReady === false && analysis.conversionBlockedReason) notes.push(analysis.conversionBlockedReason)
     if (!comfyUiConnected) {
       notes.push('ComfyUI is not reachable — node coverage is unknown and applying the import will fail until it is running (control_comfyui_launcher can start it).')
     } else if (analysis.unknownNodeTypes?.length > 0) {
@@ -6521,7 +6558,8 @@ function handleAddShapeClip(payload = {}) {
   }
 }
 
-function handleAddAdjustmentClip(payload = {}) {
+async function handleAddAdjustmentClip(payload = {}) {
+  if (payload.adjustments?.lut) await loadLutLibrary()
   const state = useTimelineStore.getState()
   const shouldCreateTrack = payload.createTrack === true
     || payload.newTrack === true
@@ -6552,6 +6590,7 @@ function handleAddAdjustmentClip(payload = {}) {
     : Number(state.playheadPosition) || 0
   const duration = clampNumber(payload.durationSeconds ?? payload.duration, 5, 1 / (Number(state.timelineFps) || 24), 3600)
   const adjustments = normalizeAdjustmentClipSettings(payload)
+  const warnings = collectAdjustmentClipWarnings(payload, adjustments)
   const { updates: transformUpdates, deltas: transformDeltas } = normalizeTransformUpdates(payload)
   const keyframes = normalizeClipKeyframes(payload, { type: 'adjustment', duration })
 
@@ -6560,6 +6599,7 @@ function handleAddAdjustmentClip(payload = {}) {
       previewOnly: true,
       action: 'add_adjustment_clip',
       message: 'Adjustment clip creation plan only. No timeline change was made.',
+      ...(warnings.length > 0 ? { warnings } : {}),
       plan: {
         name: String(payload.name || 'Adjustment Layer').trim().slice(0, 160) || 'Adjustment Layer',
         track: summarizeTrack(track),
@@ -6605,6 +6645,7 @@ function handleAddAdjustmentClip(payload = {}) {
   return {
     created: true,
     action: 'add_adjustment_clip',
+    ...(warnings.length > 0 ? { warnings } : {}),
     clip: buildAdjustmentClipSummary((useTimelineStore.getState().clips || []).find((clip) => clip.id === newClip.id) || newClip),
     track: summarizeTrack(targetTrack),
     createdTrack: createdTrack ? summarizeTrack(createdTrack) : null,
@@ -7004,6 +7045,9 @@ async function handleExportTimeline(payload = {}) {
         type: asset.type,
         name: asset.name,
         isImported: asset.isImported,
+        // The picture's size decides whether a clip hides the layers under it.
+        width: asset.width,
+        height: asset.height,
         settings: asset.settings,
         duration: asset.duration,
         proxyPath: asset.proxyPath,
@@ -9054,6 +9098,8 @@ async function handleMcpAction(request = {}) {
       return handleListRecentProjects(request.payload || {})
     case 'list_glsl_effects':
       return handleListGlslEffects(request.payload || {})
+    case 'list_luts':
+      return handleListLuts()
     case 'set_clip_mask':
       return handleSetClipMask(request.payload || {})
     case 'set_clip_label_color':

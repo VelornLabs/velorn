@@ -143,6 +143,10 @@ export function isClipFullyObscuringLowerLayers(clip, options = {}) {
     return false
   }
 
+  // Without the picture's own size there is no telling whether it reaches the
+  // edges of the frame (a wide clip on a tall timeline does not). Keep reading
+  // the layers below instead of guessing that it covers everything (issue 136).
+  if (!getAssetSize(asset)) return false
   const rect = getContainedMediaRect(asset, timelineWidth, timelineHeight)
   const scaledWidth = rect.width * (scaleX / 100)
   const scaledHeight = rect.height * (scaleY / 100)

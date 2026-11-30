@@ -103,7 +103,11 @@ export function resolveMcpExportPlan(payload = {}, timeline = {}, customPresets 
   }
   if (![rangeStart, rangeEnd].every(value => typeof value === 'number' && Number.isFinite(value)) || rangeStart < 0 || rangeEnd <= rangeStart) throw new Error('Export range must have finite, increasing, non-negative boundaries')
   if (rangeEnd - rangeStart < 1 / fps - 1e-8) throw new Error('Export range must contain at least one output frame')
-  const framing = payload.deliveryFraming ?? payload.framing ?? (size.width <= size.height ? 'fill' : 'fit')
+  // Fill is for reframing: a wide timeline delivered square or tall. A timeline
+  // that already has the output's shape is delivered as it is. Fill there would
+  // enlarge every clip to cover the frame, unlike the preview (issue 136).
+  const sameShape = Math.abs(size.width * source.height - size.height * source.width) <= Math.max(size.width, size.height)
+  const framing = payload.deliveryFraming ?? payload.framing ?? (size.width <= size.height && !sameShape ? 'fill' : 'fit')
   if (!['fit', 'fill', 'cover', 'center_crop', 'center-crop'].includes(framing)) throw new Error('Export framing must be fit or fill')
   const extension = settings.format === 'audio' ? ({ aac: 'm4a', mp3: 'mp3', wav: 'wav' }[settings.audioCodec])
     : ({ mp4: 'mp4', webm: 'webm', prores: 'mov', gif: 'gif', 'png-seq': '' }[settings.format])

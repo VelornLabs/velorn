@@ -95,3 +95,33 @@ test('nothing unused, nothing changed', () => {
   assert.equal(switchOffUnusedPictureInputs(g, [], info, ['save']).workflow, g)
   assert.equal(switchOffUnusedPictureInputs(g, ['not-a-node'], info, ['save']).workflow, g)
 })
+
+// A shot with nobody in it has no starting picture to send. A workflow that
+// only takes its picture as an extra can still make that shot.
+test('a workflow whose picture is only an extra runs without it', async () => {
+  const { runsWithoutPicture } = await import('../src/services/customKeyframePlace.mjs')
+  assert.equal(runsWithoutPicture(graph(), 'person', info, 'save'), true)
+})
+
+test('a workflow that cannot work without its picture says so', async () => {
+  const { runsWithoutPicture } = await import('../src/services/customKeyframePlace.mjs')
+  const needsIt = {
+    start: { class_type: 'LoadImage', inputs: { image: 'old.png' } },
+    edit: { class_type: 'Edit', inputs: { image: ['start', 0] } },
+    save: { class_type: 'SaveImage', inputs: { images: ['edit', 0] } },
+  }
+  assert.equal(runsWithoutPicture(needsIt, 'start', info, 'save'), false)
+  assert.equal(runsWithoutPicture(needsIt, '', info, 'save'), false)
+  assert.equal(runsWithoutPicture(needsIt, 'start', info, ''), false)
+})
+
+// The run-time switch-off is handed node ids, not the {nodeId, node} records
+// the endpoint finder returns (those never matched a node, so nothing was
+// ever switched off).
+test('the queue hands node ids to the switch-off', async () => {
+  const fs = await import('node:fs')
+  const source = fs.readFileSync(new URL('../src/components/GenerateWorkspace.jsx', import.meta.url), 'utf8')
+  assert.match(source, /!uploadedFilename && found\.inputImage\?\.nodeId/)
+  assert.match(source, /!sentPeople\[0\] && found\.referenceImage1\?\.nodeId/)
+  assert.match(source, /\[found\.outputImage\?\.nodeId\]\.filter\(Boolean\)/)
+})

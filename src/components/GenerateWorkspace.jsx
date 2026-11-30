@@ -49,7 +49,7 @@ import { comfyui, validateCustomKeyframeWorkflow, validateCustomVideoWorkflow } 
 import { FLUX2_KLEIN_WORKFLOW_ID, modifyFlux2KleinWorkflow } from '../services/flux2KleinWorkflow.mjs'
 import { buildPictureStarter, buildVideoStarter } from '../services/customWorkflowStarters.mjs'
 import { buildReadyCut, scriptTimeBelongsInsideLine, trimOverlapsOnLayer } from '../utils/musicVideoPlacement.mjs'
-import { splitPlaceFromReferences, switchOffUnusedPictureInputs } from '../services/customKeyframePlace.mjs'
+import { runsWithoutPicture, splitPlaceFromReferences, switchOffUnusedPictureInputs } from '../services/customKeyframePlace.mjs'
 import { findPlace, normalizePlaces, placeHint, placesBriefBlock, withPlacePicture } from '../services/musicVideoPlaces.mjs'
 import { MINIMAX_H3_LOCAL_WORKFLOW_ID, modifyMinimaxH3LocalWorkflow, normalizeH3Quality, h3SizeFromPicture } from '../services/minimaxH3LocalWorkflow.mjs'
 import {
@@ -6936,6 +6936,31 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
       }
     }
   }, [yoloMusicCustomKeyframeWorkflow])
+  // Whether the person's own keyframe workflow still makes a picture when its
+  // starting picture is left out (the picture is only an extra there). Then it
+  // makes shots with nobody in them itself, instead of handing them to Z-Image.
+  const [yoloMusicCustomRunsWithoutPicture, setYoloMusicCustomRunsWithoutPicture] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    const pictureNodeId = yoloMusicCustomKeyframeValidation?.endpoints?.inputImage?.nodeId
+    const outputNodeId = yoloMusicCustomKeyframeValidation?.endpoints?.outputImage?.nodeId
+    if (!pictureNodeId || !outputNodeId) {
+      setYoloMusicCustomRunsWithoutPicture(false)
+      return undefined
+    }
+    ;(async () => {
+      let answer = false
+      try {
+        const workflow = JSON.parse(String(yoloMusicCustomKeyframeWorkflow?.jsonText || ''))
+        answer = runsWithoutPicture(workflow, pictureNodeId, await comfyui.getObjectInfoCached(), outputNodeId)
+      } catch (_) {
+        // ComfyUI could not be asked: keep today's behaviour (Z-Image for those shots).
+        answer = false
+      }
+      if (!cancelled) setYoloMusicCustomRunsWithoutPicture(answer)
+    })()
+    return () => { cancelled = true }
+  }, [yoloMusicCustomKeyframeValidation, yoloMusicCustomKeyframeWorkflow, isConnected])
   const yoloMusicCustomVideoValidation = useMemo(() => {
     const text = String(yoloMusicCustomVideoWorkflow?.jsonText || '').trim()
     if (!text) {
@@ -10647,6 +10672,7 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
     // they fall back to Z-Image Turbo; klein makes them itself.
     const fallbackWorkflowId = usesKleinMusicStoryboardWorkflow ? FLUX2_KLEIN_WORKFLOW_ID : 'z-image-turbo'
     const fallbackVariantKeys = new Set()
+    const customPromptOnlyVariantKeys = new Set()
     let skippedPerformerReferenceCount = 0
     let skippedFallbackUnavailableCount = 0
     if (usesReferenceMusicStoryboardWorkflow) {
@@ -10658,6 +10684,10 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
         for (const variant of missingReferenceVariants) {
           if (shouldUseDefaultMusicPerformerReference(variant)) {
             missingPerformerReferenceKeys.add(variant.key)
+          } else if (usesCustomMusicStoryboardWorkflow && yoloMusicCustomRunsWithoutPicture) {
+            // The person's own workflow accepts its picture as an extra, so it
+            // makes the shots with nobody in them itself.
+            customPromptOnlyVariantKeys.add(variant.key)
           } else {
             fallbackVariantKeys.add(variant.key)
           }
@@ -10805,7 +10835,7 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
             return acc
           }, {})
         : {}
-      const storyboardPrompt = usesPromptOnlyFallback
+      const storyboardPrompt = usesPromptOnlyFallback || customPromptOnlyVariantKeys.has(variant.key)
         ? buildPromptOnlyBrollFallbackPrompt(variant)
         : (variant.storyboardPrompt || variant.prompt)
       return createQueuedJob({
@@ -10843,7 +10873,7 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
                 ? (yoloAdCustomKeyframeWorkflow?.jsonText || '')
                 : (yoloMusicCustomKeyframeWorkflow?.jsonText || ''),
               requiresInputImage: usesCustomMusicStoryboardWorkflow
-                ? customMusicRequiresInputImage
+                ? customMusicRequiresInputImage && !customPromptOnlyVariantKeys.has(variant.key)
                 : Boolean(storyboardInputAsset),
             }
           : null,
@@ -10901,6 +10931,7 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
     return jobs.length
   }, [
     addComfyLog,
+    yoloMusicCustomRunsWithoutPicture,
     confirmLargeQueueBatch,
     createQueuedJob,
     generationQueue,
@@ -11203,7 +11234,9 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
       ])
       const missingRequiredReference = selectedWorkflowNeedsInput && !primaryReferenceAssetId
       const usesPromptOnlyFallback = missingRequiredReference && !needsPerformerReference
-      const expectedWorkflowId = usesPromptOnlyFallback && selectedWorkflowId !== FLUX2_KLEIN_WORKFLOW_ID ? 'z-image-turbo' : selectedWorkflowId
+      const selectedWorkflowMakesItItself = selectedWorkflowId === FLUX2_KLEIN_WORKFLOW_ID
+        || (selectedWorkflowId === CUSTOM_MUSIC_KEYFRAME_WORKFLOW_ID && yoloMusicCustomRunsWithoutPicture)
+      const expectedWorkflowId = usesPromptOnlyFallback && !selectedWorkflowMakesItItself ? 'z-image-turbo' : selectedWorkflowId
       const blockedReason = missingRequiredReference && needsPerformerReference
         ? `${selectedWorkflowLabel} needs a cast/reference image for this performance shot.`
         : ''
@@ -11293,6 +11326,7 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
     }
   }, [
     assets,
+    yoloMusicCustomRunsWithoutPicture,
     effectiveImageResolution,
     generationQueue,
     isConnected,
@@ -16416,12 +16450,10 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
           ? `video/director_${outputToken}`
           : (
             job.workflowId === 'image-edit' ||
-            job.workflowId === 'longcat-image-edit' ||
             job.workflowId === 'image-edit-model-product' ||
             job.workflowId === 'seedream-5-lite-image-edit' ||
             job.workflowId === 'z-image-turbo' ||
             job.workflowId === FLUX2_KLEIN_WORKFLOW_ID ||
-            job.workflowId === 'longcat-text-to-image' ||
             job.workflowId === 'ernie-image-turbo' ||
             job.workflowId === 'flux2-text-to-image' ||
             job.workflowId === 'nano-banana-2' ||
@@ -17065,16 +17097,17 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
                 requirePrompt: false,
               })?.endpoints || {}
               const unusedInputs = [
-                !sentPeople[0] && found.referenceImage1,
-                !sentPeople[1] && found.referenceImage2,
-                !placeFilename && found.placeImage,
+                !uploadedFilename && found.inputImage?.nodeId,
+                !sentPeople[0] && found.referenceImage1?.nodeId,
+                !sentPeople[1] && found.referenceImage2?.nodeId,
+                !placeFilename && found.placeImage?.nodeId,
               ].filter(Boolean)
               if (unusedInputs.length > 0) {
                 const switched = switchOffUnusedPictureInputs(
                   modifiedWorkflow,
                   unusedInputs,
                   await comfyui.getObjectInfoCached(),
-                  [found.outputImage].filter(Boolean),
+                  [found.outputImage?.nodeId].filter(Boolean),
                 )
                 modifiedWorkflow = switched.workflow
               }
@@ -17138,7 +17171,6 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
             filenamePrefix: peopleWizardImagePrefix || outputPrefix || 'image/z_image_turbo',
           })
           break
-        case 'longcat-text-to-image':
         case 'ernie-image-turbo':
         case 'flux2-text-to-image':
         case 'ltx23-t2v':
@@ -17152,17 +17184,6 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
             fps: job.fps,
             seed: job.seed,
             filenamePrefix: outputPrefix || `${job.category === 'video' ? 'video' : 'image'}/${job.workflowId}`,
-          })
-          break
-        case 'longcat-image-edit':
-          modifiedWorkflow = modifyLocalApiWorkflow(workflowJson, {
-            prompt: job.prompt,
-            negativePrompt: job.negativePrompt,
-            inputImage: uploadedFilename,
-            width: job.resolution?.width,
-            height: job.resolution?.height,
-            seed: job.seed,
-            filenamePrefix: 'image/longcat_image_edit',
           })
           break
         case 'nano-banana-2':

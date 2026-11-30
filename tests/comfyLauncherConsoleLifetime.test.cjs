@@ -284,3 +284,84 @@ for (const exitKind of ['detach', 'crash']) test(`real child stdout/stderr still
   assert.match(fs.readFileSync(path.join(logDir, message.record.stdout), 'utf8'), /after stdout 🙂/)
   assert.match(fs.readFileSync(path.join(logDir, message.record.stderr), 'utf8'), /after stderr/)
 })
+
+// Issue 109: the startup timeout is a one-time "slow" notice, never a kill.
+const freePort = async () => {
+  const probe = require('node:net').createServer()
+  probe.listen(0, '127.0.0.1'); await once(probe, 'listening')
+  const { port } = probe.address()
+  probe.close(); await once(probe, 'close')
+  return port
+}
+const serveSystemStats = async (t, port) => {
+  const server = require('node:http').createServer((_, response) => response.end('{}'))
+  server.listen(port, '127.0.0.1'); await once(server, 'listening')
+  t.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve) }))
+}
+
+test('a slow script start is warned about once, never killed, and still reaches running', async t => {
+  const httpBase = `http://127.0.0.1:${await freePort()}`
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
+  t.after(() => { child.kill('SIGKILL') })
+  const launcher = new ComfyLauncher({ logDir: temp(t), getHttpBase: () => httpBase, getConfig: () => ({}) })
+  t.after(() => launcher._stopProbing())
+  launcher._child = child; launcher._pid = child.pid; launcher._ownership = 'ours'
+  launcher._setState('starting', { statusMessage: 'Starting ComfyUI.', error: '' })
+  launcher._startProbing(httpBase, 20)
+
+  const slowLines = () => launcher._logRing.filter(entry => /Still waiting/.test(entry.text))
+  await waitUntil(() => slowLines().length > 0)
+  await new Promise(resolve => setTimeout(resolve, 2600)) // spans one relaxed re-probe
+  const state = launcher.getState()
+  assert.equal(state.state, 'starting')
+  assert.equal(launcher._lastError, '')
+  assert.match(launcher._lastStatusMessage, /taking longer than usual/)
+  assert.equal(slowLines().length, 1)
+  assert.equal(child.exitCode, null); assert.equal(child.signalCode, null); assert.equal(child.killed, false)
+  assert.equal(launcher._child, child)
+  assert.ok(launcher._probeTimer, 'still probing after the timeout')
+
+  await serveSystemStats(t, Number(new URL(httpBase).port))
+  await waitUntil(() => launcher.getState().state === 'running')
+  assert.equal(launcher._ownership, 'ours')
+  assert.match(launcher._lastStatusMessage, /ComfyUI ready/)
+  assert.equal(child.exitCode, null); assert.equal(child.signalCode, null)
+})
+
+test('a slow ComfyUI.app start keeps ownership, stays starting, and still reaches running', async t => {
+  const httpBase = `http://127.0.0.1:${await freePort()}`
+  const launcher = new ComfyLauncher({ logDir: temp(t), getHttpBase: () => httpBase, getConfig: () => ({}) })
+  t.after(() => launcher._stopProbing())
+  launcher._findOwningPidFor = async () => 4242
+  launcher._ownership = 'app'
+  launcher._setState('starting', { statusMessage: 'Opening ComfyUI.app.', error: '' })
+  launcher._startMacAppProbing(httpBase, 20)
+
+  const slowLines = () => launcher._logRing.filter(entry => /Still waiting/.test(entry.text))
+  await waitUntil(() => slowLines().length > 0)
+  await new Promise(resolve => setTimeout(resolve, 2600))
+  assert.equal(launcher.getState().state, 'starting')
+  assert.equal(launcher._ownership, 'app')
+  assert.equal(launcher._lastError, '')
+  assert.equal(slowLines().length, 1)
+
+  await serveSystemStats(t, Number(new URL(httpBase).port))
+  await waitUntil(() => launcher.getState().state === 'running')
+  assert.equal(launcher._pid, 4242)
+})
+
+test('Stop during a slow start ends the probe instead of reporting running', async t => {
+  const httpBase = `http://127.0.0.1:${await freePort()}`
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
+  t.after(() => { child.kill('SIGKILL') })
+  const launcher = new ComfyLauncher({ logDir: temp(t), getHttpBase: () => httpBase, getConfig: () => ({}) })
+  t.after(() => launcher._stopProbing())
+  launcher._child = child; launcher._pid = child.pid; launcher._ownership = 'ours'
+  launcher._setState('starting', { statusMessage: 'Starting ComfyUI.', error: '' })
+  launcher._startProbing(httpBase, 20)
+  await waitUntil(() => /taking longer/.test(launcher._lastStatusMessage))
+  launcher._setState('stopping', { statusMessage: 'Stopping ComfyUI…' })
+  await serveSystemStats(t, Number(new URL(httpBase).port))
+  await new Promise(resolve => setTimeout(resolve, 2600))
+  assert.equal(launcher.getState().state, 'stopping')
+})
