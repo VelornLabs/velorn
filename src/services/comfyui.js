@@ -51,6 +51,11 @@ export const CUSTOM_VIDEO_ENDPOINTS = Object.freeze({
   fps: 'VELORN_FPS',
   duration: 'VELORN_DURATION',
   inputAudio: 'VELORN_AUDIO',
+  // The people in the shot and the place it is filmed in, for models that take
+  // reference pictures as well as a starting picture. All three are optional.
+  referenceImage1: 'VELORN_REFERENCE_IMAGE_1',
+  referenceImage2: 'VELORN_REFERENCE_IMAGE_2',
+  placeImage: 'VELORN_PLACE_IMAGE',
   outputVideo: 'VELORN_OUTPUT_VIDEO',
 })
 const VELORN_OUTPUT_RESIZE_TITLE = 'Velorn Output Resize'
@@ -415,6 +420,11 @@ export function validateCustomVideoWorkflow(workflow, options = {}) {
   }
   if (endpoints.duration && !firstWritableInputKey(endpoints.duration.node, ['duration', 'seconds', 'length', 'value'])) {
     warnings.push(`${CUSTOM_VIDEO_ENDPOINTS.duration} exists but has no duration, seconds, length, or value input.`)
+  }
+  for (const key of ['referenceImage1', 'referenceImage2', 'placeImage']) {
+    if (endpoints[key] && endpoints[key].node?.class_type !== 'LoadImage') {
+      warnings.push(`${CUSTOM_VIDEO_ENDPOINTS[key]} should be a Load Image node.`)
+    }
   }
   if (endpoints.inputAudio && !firstWritableInputKey(endpoints.inputAudio.node, ['audio', 'file', 'filename', 'value'])) {
     warnings.push(`${CUSTOM_VIDEO_ENDPOINTS.inputAudio} exists but has no audio, file, filename, or value input.`)
@@ -2000,6 +2010,8 @@ export function modifyCustomVideoWorkflow(workflow, options = {}) {
     duration = null,
     filenamePrefix = 'video/custom_music',
     requireInputImage = true,
+    referenceImages = [],
+    placeImage = '',
   } = options
 
   const modified = JSON.parse(JSON.stringify(workflow))
@@ -2016,6 +2028,11 @@ export function modifyCustomVideoWorkflow(workflow, options = {}) {
   if (endpoints.inputAudio && inputAudio) {
     setEndpointValue(endpoints.inputAudio.node, inputAudio, ['audio', 'file', 'filename', 'value'])
   }
+  const ref1 = Array.isArray(referenceImages) ? referenceImages[0] : null
+  const ref2 = Array.isArray(referenceImages) ? referenceImages[1] : null
+  if (ref1 && endpoints.referenceImage1) setEndpointValue(endpoints.referenceImage1.node, ref1, ['image'])
+  if (ref2 && endpoints.referenceImage2) setEndpointValue(endpoints.referenceImage2.node, ref2, ['image'])
+  if (placeImage && endpoints.placeImage) setEndpointValue(endpoints.placeImage.node, placeImage, ['image'])
   if (endpoints.seed) setEndpointValue(endpoints.seed.node, seed, ['seed', 'noise_seed', 'value'])
   if (endpoints.width && Number(width) > 0) setEndpointValue(endpoints.width.node, Number(width), ['width', 'value'])
   if (endpoints.height && Number(height) > 0) setEndpointValue(endpoints.height.node, Number(height), ['height', 'value'])

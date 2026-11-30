@@ -49,7 +49,8 @@ import { comfyui, validateCustomKeyframeWorkflow, validateCustomVideoWorkflow } 
 import { FLUX2_KLEIN_WORKFLOW_ID, modifyFlux2KleinWorkflow } from '../services/flux2KleinWorkflow.mjs'
 import { buildPictureStarter, buildVideoStarter } from '../services/customWorkflowStarters.mjs'
 import { buildReadyCut, scriptTimeBelongsInsideLine, trimOverlapsOnLayer } from '../utils/musicVideoPlacement.mjs'
-import { runsWithoutPicture, splitPlaceFromReferences, switchOffUnusedPictureInputs } from '../services/customKeyframePlace.mjs'
+import { STOPPED_JOB_MESSAGE, STOPPED_JOB_STATUS, isWaitingJob, isWorkingJob } from '../utils/stopQueueJob.mjs'
+import { inputNodeId, runsWithoutPicture, shotPicturesForVideo, splitPlaceFromReferences, switchOffUnusedPictureInputs } from '../services/customKeyframePlace.mjs'
 import { findPlace, normalizePlaces, placeHint, placesBriefBlock, withPlacePicture } from '../services/musicVideoPlaces.mjs'
 import { MINIMAX_H3_LOCAL_WORKFLOW_ID, modifyMinimaxH3LocalWorkflow, normalizeH3Quality, h3SizeFromPicture } from '../services/minimaxH3LocalWorkflow.mjs'
 import {
@@ -3902,6 +3903,8 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
   const startedJobIdsRef = useRef(new Set())
   const queuePausedRef = useRef(false)
   const consecutiveRapidFailsRef = useRef(0)
+  // Jobs the person asked to stop from a shot card while they were being made.
+  const stopRequestedJobIdsRef = useRef(new Set())
   const lastJobFinishTimeRef = useRef(0)
   const generationCompletionSoundSettingsRef = useRef(generationCompletionSoundSettings)
   const queueCompletionSoundInitializedRef = useRef(false)
@@ -6942,8 +6945,8 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
   const [yoloMusicCustomRunsWithoutPicture, setYoloMusicCustomRunsWithoutPicture] = useState(false)
   useEffect(() => {
     let cancelled = false
-    const pictureNodeId = yoloMusicCustomKeyframeValidation?.endpoints?.inputImage?.nodeId
-    const outputNodeId = yoloMusicCustomKeyframeValidation?.endpoints?.outputImage?.nodeId
+    const pictureNodeId = inputNodeId(yoloMusicCustomKeyframeValidation?.endpoints?.inputImage)
+    const outputNodeId = inputNodeId(yoloMusicCustomKeyframeValidation?.endpoints?.outputImage)
     if (!pictureNodeId || !outputNodeId) {
       setYoloMusicCustomRunsWithoutPicture(false)
       return undefined
@@ -8194,6 +8197,26 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
     ))
     addComfyLog('status', 'Queue resumed')
   }, [addComfyLog])
+
+  // Stop ONE job and leave the rest of the queue running. A waiting job is
+  // simply marked stopped. One that is being made is interrupted in ComfyUI;
+  // runJob then records it as stopped instead of failed.
+  const handleStopGenerationJob = useCallback(async (jobId) => {
+    const job = queueRef.current.find((entry) => entry?.id === jobId)
+    if (!job) return false
+    if (isWaitingJob(job) && !startedJobIdsRef.current.has(job.id)) {
+      updateJob(job.id, { status: STOPPED_JOB_STATUS, error: STOPPED_JOB_MESSAGE, progress: 0 })
+      addComfyLog('status', 'Stopped one waiting job')
+      return true
+    }
+    if (!isWorkingJob(job) && !isWaitingJob(job)) return false
+    stopRequestedJobIdsRef.current.add(job.id)
+    // Before the job reaches ComfyUI, runJob sees the request and never sends it.
+    if (String(job.status || '').toLowerCase() === 'running') {
+      try { await comfyui.interrupt() } catch (_) { /* runJob reports what happened */ }
+    }
+    return true
+  }, [addComfyLog, updateJob])
 
   const handleRequeueFailedJob = useCallback((failedJob) => {
     if (!failedJob || failedJob.status !== 'error') return
@@ -11734,6 +11757,12 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
         resolution: videoResolution,
         referenceAssetId1: null,
         referenceAssetId2: null,
+        // A person's own video workflow can also take the shot's people and
+        // place as reference pictures, when it has inputs named for them.
+        ...(usesCustomMusicVideoWorkflow ? shotPicturesForVideo({
+          artistAssetIds: variant.resolvedArtistAssetIds,
+          placeAssetId: variant.placeAssetId,
+        }) : {}),
         ...(Object.keys(videoAssetFieldIds).length > 0 ? { assetFieldIds: videoAssetFieldIds } : {}),
         ...(isSeedanceUgcVideo ? { generateAudio: !seedanceVoiceAsset } : {}),
         ...(ugcVoiceAsset ? { audioAssetId: ugcVoiceAsset.id } : {}),
@@ -16662,7 +16691,8 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
         job.workflowId === 'seedream-5-lite-image-edit' ||
         job.workflowId === 'nano-banana-2' ||
         job.workflowId === 'nano-banana-pro' ||
-        job.workflowId === CUSTOM_MUSIC_KEYFRAME_WORKFLOW_ID
+        job.workflowId === CUSTOM_MUSIC_KEYFRAME_WORKFLOW_ID ||
+        job.workflowId === CUSTOM_MUSIC_VIDEO_WORKFLOW_ID
       )
       if (supportsReferenceImages && (job.referenceAssetId1 || job.referenceAssetId2)) {
         for (const [index, refId] of [job.referenceAssetId1, job.referenceAssetId2].entries()) {
@@ -16897,7 +16927,22 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
           })
           break
         }
-        case CUSTOM_MUSIC_VIDEO_WORKFLOW_ID:
+        case CUSTOM_MUSIC_VIDEO_WORKFLOW_ID: {
+          const videoInputs = validateCustomVideoWorkflow(workflowJson)?.endpoints || {}
+          // The place is sent only to a workflow that has an input for it.
+          let videoPlaceFilename = ''
+          if (videoInputs.placeImage && job.placeAssetId) {
+            const placeAsset = findJobAsset(job.placeAssetId, 'place')
+            if (placeAsset?.type === 'image') {
+              try {
+                const placeFile = await createFileFromJobAsset(placeAsset, `place_${Date.now()}.png`)
+                const uploaded = placeFile ? await comfyui.uploadFile(placeFile) : null
+                videoPlaceFilename = uploaded?.name || placeFile?.name || ''
+              } catch (_) {
+                videoPlaceFilename = ''
+              }
+            }
+          }
           modifiedWorkflow = modifyCustomVideoWorkflow(workflowJson, {
             prompt: job.prompt,
             inputImage: uploadedFilename,
@@ -16906,9 +16951,31 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
             ...h3SizeFromPicture(inputPictureSize, job.resolution),
             fps: job.fps,
             duration: job.duration,
+            referenceImages: referenceFilenames,
+            placeImage: videoPlaceFilename,
             filenamePrefix: outputPrefix || 'video/custom_music',
           })
+          // A reference input this shot has no picture for is switched off for
+          // this run, so an old picture saved in the workflow cannot leak in.
+          try {
+            const unusedInputs = [
+              !referenceFilenames[0] && inputNodeId(videoInputs.referenceImage1),
+              !referenceFilenames[1] && inputNodeId(videoInputs.referenceImage2),
+              !videoPlaceFilename && inputNodeId(videoInputs.placeImage),
+            ].filter(Boolean)
+            if (unusedInputs.length > 0) {
+              modifiedWorkflow = switchOffUnusedPictureInputs(
+                modifiedWorkflow,
+                unusedInputs,
+                await comfyui.getObjectInfoCached(),
+                [inputNodeId(videoInputs.outputVideo)].filter(Boolean),
+              ).workflow
+            }
+          } catch (_) {
+            // Could not ask ComfyUI about its nodes: run the workflow as built.
+          }
           break
+        }
         case CUSTOM_GENERATE_VIDEO_WORKFLOW_ID:
           modifiedWorkflow = modifyCustomVideoWorkflow(workflowJson, {
             requireInputImage: Boolean(
@@ -17097,17 +17164,17 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
                 requirePrompt: false,
               })?.endpoints || {}
               const unusedInputs = [
-                !uploadedFilename && found.inputImage?.nodeId,
-                !sentPeople[0] && found.referenceImage1?.nodeId,
-                !sentPeople[1] && found.referenceImage2?.nodeId,
-                !placeFilename && found.placeImage?.nodeId,
+                !uploadedFilename && inputNodeId(found.inputImage),
+                !sentPeople[0] && inputNodeId(found.referenceImage1),
+                !sentPeople[1] && inputNodeId(found.referenceImage2),
+                !placeFilename && inputNodeId(found.placeImage),
               ].filter(Boolean)
               if (unusedInputs.length > 0) {
                 const switched = switchOffUnusedPictureInputs(
                   modifiedWorkflow,
                   unusedInputs,
                   await comfyui.getObjectInfoCached(),
-                  [found.outputImage?.nodeId].filter(Boolean),
+                  [inputNodeId(found.outputImage)].filter(Boolean),
                 )
                 modifiedWorkflow = switched.workflow
               }
@@ -17331,6 +17398,8 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
           && other?.workflowId === job.workflowId && other?.status === 'queued'
           && other?.customWorkflow?.jsonText === job?.customWorkflow?.jsonText).length
         : 0
+      // Stopped from its shot card while it was being prepared: never send it.
+      if (stopRequestedJobIdsRef.current.has(job.id)) throw new Error(STOPPED_JOB_MESSAGE)
       const promptId = await comfyui.queuePrompt(modifiedWorkflow, { batchCount: waitingLikeThis + 1 })
       if (!promptId) throw new Error('Failed to queue prompt')
 
@@ -17341,6 +17410,10 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
       markPromptHandledByApp(promptId)
 
       updateJob(job.id, { status: 'running', progress: 45, promptId })
+      // The stop arrived while the job was on its way to ComfyUI.
+      if (stopRequestedJobIdsRef.current.has(job.id)) {
+        try { await comfyui.interrupt() } catch (_) { /* the poll below reports what happened */ }
+      }
 
       // Poll for completion
       const result = await pollForResult(promptId, job.workflowId, (p) => {
@@ -17379,6 +17452,12 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
         })
       }
     } catch (err) {
+      if (stopRequestedJobIdsRef.current.has(job.id)) {
+        // The person stopped this one job. It is not a failure, and the rest of the queue carries on.
+        addComfyLog('status', 'Stopped one job')
+        updateJob(job.id, { status: STOPPED_JOB_STATUS, error: STOPPED_JOB_MESSAGE, progress: 0 })
+        return
+      }
       const msg = err?.message || 'Generation failed'
       addComfyLog('error', msg)
       if (String(err?.code || '').startsWith('GENERATION_SPENDING_')) {
@@ -17394,6 +17473,7 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
         progress: 0
       })
     } finally {
+      stopRequestedJobIdsRef.current.delete(job.id)
       await finalizeStoryboardPdfBatchForJob(job, importedAssets)
     }
   }, [assets, currentProjectHandle, updateJob, saveGenerationResult, pollForResult, addComfyLog, finalizeStoryboardPdfBatchForJob, rememberLatestWorkflowPreview])
@@ -18372,6 +18452,7 @@ function GenerateWorkspace({ onOpenWorkflowSetup = null }) {
                     handleQueueYoloShotStoryboards={handleQueueYoloShotStoryboards}
                     handleReplaceYoloMusicKeyframe={handleReplaceYoloMusicKeyframe}
                     handleReplaceYoloMusicVideo={handleReplaceYoloMusicVideo}
+                    handleStopGenerationJob={handleStopGenerationJob}
                     handleQueueYoloVideos={handleQueueYoloVideos}
                     handleQueueYoloShotVideo={handleQueueYoloShotVideo}
                     handleQueueYoloShotVideos={handleQueueYoloShotVideos}

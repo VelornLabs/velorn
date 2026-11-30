@@ -23,6 +23,27 @@ export function splitPlaceFromReferences({
   return { referenceFilenames: people, sendPlace: true }
 }
 
+// A person's own VIDEO workflow can take the same pictures. The shot keeps up
+// to two pictures for its people, and when only one person is in it the place
+// may sit in the second of those. For a video the people and the place always
+// travel apart: people in the two reference inputs, the place in its own.
+export function shotPicturesForVideo({ artistAssetIds = [], placeAssetId = '' } = {}) {
+  const place = String(placeAssetId || '')
+  const people = (Array.isArray(artistAssetIds) ? artistAssetIds : [])
+    .map((id) => String(id || ''))
+    .filter((id) => id && id !== place)
+    .slice(0, 2)
+  return { referenceAssetId1: people[0] || null, referenceAssetId2: people[1] || null, placeAssetId: place || null }
+}
+
+// The id of a named input, from what the workflow check found. The check gives
+// the id itself; some older callers hold a { nodeId } record. Reading `.nodeId`
+// off the plain id gave nothing, which silently switched this whole file off.
+export function inputNodeId(found) {
+  if (found && typeof found === 'object') return String(found.nodeId ?? '')
+  return found === undefined || found === null ? '' : String(found)
+}
+
 // A picture input that a shot does not use must not feed an old leftover
 // picture into the result. This switches such inputs off for one run.
 //
