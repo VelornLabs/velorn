@@ -21,7 +21,9 @@ import {
 import {
   CUSTOM_MUSIC_KEYFRAME_WORKFLOW_ID,
   CUSTOM_MUSIC_VIDEO_WORKFLOW_ID,
+  getWorkflowHardwareInfo,
 } from '../../config/generateWorkspaceConfig'
+import { canStopQueueJob, wasStoppedByUser } from '../../utils/stopQueueJob.mjs'
 import {
   MUSIC_VIDEO_AUDIO_KIND_OPTIONS,
   MUSIC_VIDEO_CAST_ROLE_OPTIONS,
@@ -642,6 +644,7 @@ export default function MusicVideoEasyMode({
   handleQueueYoloShotStoryboards,
   handleReplaceYoloMusicKeyframe,
   handleReplaceYoloMusicVideo,
+  handleStopGenerationJob,
   handleQueueYoloVideos,
   handleQueueYoloShotVideo,
   handleQueueYoloShotVideos,
@@ -1795,6 +1798,9 @@ export default function MusicVideoEasyMode({
     if (job && JOB_BUSY_STATUSES.has(String(job.status || '').toLowerCase())) {
       return { state: 'generating', label: 'Generating video', job }
     }
+    if (job && wasStoppedByUser(job) && !asset) {
+      return { state: 'missing', label: 'Stopped', job: null }
+    }
     if (job && JOB_ERROR_STATUSES.has(String(job.status || '').toLowerCase()) && !asset) {
       return { state: 'error', label: 'Video failed', job }
     }
@@ -1809,6 +1815,31 @@ export default function MusicVideoEasyMode({
       event.preventDefault()
       handleShotSelection(event, index)
     }
+  }
+
+  // One shot's video can be stopped on its own. A paid cloud video that is
+  // already being made is left alone: stopping would not stop the charge, only
+  // lose the result. A person's own workflow is treated the same way, because
+  // we cannot tell whether it uses a paid model.
+  const renderStopVideoButton = (job, index) => {
+    if (!job || !handleStopGenerationJob) return null
+    const mayCost = getWorkflowHardwareInfo(job.workflowId)?.runtime === 'cloud'
+      || job.workflowId === CUSTOM_MUSIC_VIDEO_WORKFLOW_ID
+    if (!canStopQueueJob(job, { isCloud: mayCost })) return null
+    return (
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation()
+          void handleStopGenerationJob(job.id)
+        }}
+        className="absolute bottom-2 right-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-sf-dark-950/85 text-white shadow-sm backdrop-blur transition-colors hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-sf-accent"
+        title={`Stop the video for Shot ${index + 1}`}
+        aria-label={`Stop the video for Shot ${index + 1}`}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    )
   }
 
   const renderPreviewButton = (onPreview) => (
@@ -3963,7 +3994,10 @@ export default function MusicVideoEasyMode({
                       <span className="tabular-nums text-sf-text-muted">{formatClock(Number(shot?.audioStart) || 0)}</span>
                       <span className="ml-1.5">Shot {index + 1}</span>
                     </div>
-                    <div className={`mt-0.5 line-clamp-1 text-[11px] text-sf-text-secondary ${shot.lyricMoment ? 'italic' : ''}`}>
+                    <div
+                      className={`mt-0.5 line-clamp-1 text-[11px] text-sf-text-secondary ${shot.lyricMoment ? 'italic' : ''}`}
+                      title={[shot.lyricMoment ? `“${shot.lyricMoment}”` : '', keyframePrompt].filter(Boolean).join('\n\n') || undefined}
+                    >
                       {shot.lyricMoment ? `“${shot.lyricMoment}”` : (keyframePrompt || 'No description yet')}
                     </div>
                     {cardState.job?.progress > 0 && (
@@ -4252,6 +4286,7 @@ export default function MusicVideoEasyMode({
                       <div className="absolute inset-0 animate-pulse bg-gradient-to-r from-transparent via-white/10 to-transparent" />
                     )}
                     {videoUrl && renderPreviewButton(() => openPreview(index))}
+                    {cardState.state === 'generating' && renderStopVideoButton(cardState.job, index)}
                     <div className={`absolute left-2 top-2 rounded-full px-2 py-1 text-[10px] ${
                       cardState.state === 'ready'
                         ? 'bg-emerald-500/80 text-white'
@@ -4269,7 +4304,10 @@ export default function MusicVideoEasyMode({
                       <span className="tabular-nums text-sf-text-muted">{formatClock(Number(shot?.audioStart) || 0)}</span>
                       <span className="ml-1.5">Shot {index + 1}</span>
                     </div>
-                    <div className={`mt-0.5 line-clamp-1 text-[11px] text-sf-text-secondary ${shot.lyricMoment ? 'italic' : ''}`}>
+                    <div
+                      className={`mt-0.5 line-clamp-1 text-[11px] text-sf-text-secondary ${shot.lyricMoment ? 'italic' : ''}`}
+                      title={[shot.lyricMoment ? `“${shot.lyricMoment}”` : '', videoPrompt].filter(Boolean).join('\n\n') || undefined}
+                    >
                       {shot.lyricMoment ? `“${shot.lyricMoment}”` : (videoPrompt || 'No description yet')}
                     </div>
                     {cardState.job?.progress > 0 && (

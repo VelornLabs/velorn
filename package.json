@@ -1,6 +1,6 @@
 {
   "name": "velorn",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "AI-native video editing built around real creative timelines, generative workflows, and local agent control.",
   "main": "electron/main.js",
   "scripts": {
@@ -56,7 +56,7 @@
     "test:comfy-launcher-safety": "node --test ./tests/comfyLauncherSafety.test.cjs ./tests/comfyLauncherConsoleLifetime.test.cjs",
     "test:local-agent-gpu": "node --test ./tests/localAgentModelRuntime.test.cjs ./tests/localAgentGpuCoordinator.test.cjs ./tests/localAgentGpuRuntimeIntegration.test.cjs",
     "test:local-agent-resident": "node --test ./tests/localAgentResidentGeneration.test.cjs ./tests/connectedAgentLocalTools.test.cjs ./tests/connectedAgent.test.cjs ./tests/generationSpending.test.cjs",
-    "test:generation-connection": "node --test ./tests/generationConnectionReadiness.test.mjs ./tests/generationQueueStatus.test.mjs ./tests/comfyConnectionSetup.test.mjs ./tests/workflowDependencyRecovery.test.mjs ./tests/comfyComboChoices.test.mjs ./tests/mcpPromptGenerationBatch.test.cjs ./tests/mcpWorkflowToolSchemas.test.cjs",
+    "test:generation-connection": "node --test ./tests/generationConnectionReadiness.test.mjs ./tests/generationQueueStatus.test.mjs ./tests/comfyConnectionSetup.test.mjs ./tests/workflowDependencyRecovery.test.mjs ./tests/comfyComboChoices.test.mjs ./tests/stopQueueJob.test.mjs ./tests/mcpPromptGenerationBatch.test.cjs ./tests/mcpWorkflowToolSchemas.test.cjs",
     "test:asset-browser-state": "node --test ./tests/assetBrowserState.test.mjs",
     "test:viewer-presentation": "node --test ./tests/viewerPresentationNative.test.cjs ./tests/viewerPresentationRenderer.test.mjs ./tests/viewerPresentationKeyboard.test.mjs",
     "test:export-priority": "node --test ./tests/exportActivityNative.test.mjs ./tests/exportActivityRenderer.test.mjs ./tests/exportPriorityPolicy.test.mjs ./tests/exportScheduler.test.mjs ./tests/framePipeOwnership.test.mjs ./tests/exportFramePipeSender.test.mjs ./tests/gpuReadbackDiagnostics.test.mjs ./tests/mcpExportParity.test.mjs",

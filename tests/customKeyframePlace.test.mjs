@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CUSTOM_PLACE_IMAGE_ENDPOINT, splitPlaceFromReferences } from '../src/services/customKeyframePlace.mjs'
+import { CUSTOM_PLACE_IMAGE_ENDPOINT, inputNodeId, shotPicturesForVideo, splitPlaceFromReferences } from '../src/services/customKeyframePlace.mjs'
 
 test('the node name is the one written in the card', () => {
   assert.equal(CUSTOM_PLACE_IMAGE_ENDPOINT, 'VELORN_PLACE_IMAGE')
@@ -121,7 +121,49 @@ test('a workflow that cannot work without its picture says so', async () => {
 test('the queue hands node ids to the switch-off', async () => {
   const fs = await import('node:fs')
   const source = fs.readFileSync(new URL('../src/components/GenerateWorkspace.jsx', import.meta.url), 'utf8')
-  assert.match(source, /!uploadedFilename && found\.inputImage\?\.nodeId/)
-  assert.match(source, /!sentPeople\[0\] && found\.referenceImage1\?\.nodeId/)
-  assert.match(source, /\[found\.outputImage\?\.nodeId\]\.filter\(Boolean\)/)
+  // The ids must go through inputNodeId: reading `.nodeId` off the check's
+  // plain ids gave nothing and switched the whole thing off (shipped in 0.4.4).
+  assert.match(source, /!uploadedFilename && inputNodeId\(found\.inputImage\)/)
+  assert.match(source, /!sentPeople\[0\] && inputNodeId\(found\.referenceImage1\)/)
+  assert.match(source, /\[inputNodeId\(found\.outputImage\)\]\.filter\(Boolean\)/)
+  assert.doesNotMatch(source, /(found|videoInputs|endpoints\?)\.[A-Za-z0-9]+\?\.nodeId/)
+})
+
+test('a video gets its people and its place apart', () => {
+  assert.deepEqual(shotPicturesForVideo({ artistAssetIds: ['ana', 'ben'], placeAssetId: 'beach' }),
+    { referenceAssetId1: 'ana', referenceAssetId2: 'ben', placeAssetId: 'beach' })
+})
+
+test('a place that sat in a person slot is not sent twice for a video', () => {
+  assert.deepEqual(shotPicturesForVideo({ artistAssetIds: ['ana', 'beach'], placeAssetId: 'beach' }),
+    { referenceAssetId1: 'ana', referenceAssetId2: null, placeAssetId: 'beach' })
+})
+
+test('a video shot with nobody and no place sends no reference pictures', () => {
+  assert.deepEqual(shotPicturesForVideo({}), { referenceAssetId1: null, referenceAssetId2: null, placeAssetId: null })
+  assert.deepEqual(shotPicturesForVideo({ artistAssetIds: [null, ''], placeAssetId: '' }),
+    { referenceAssetId1: null, referenceAssetId2: null, placeAssetId: null })
+})
+
+test('an input id is read whether the check gave the id or a record', () => {
+  assert.equal(inputNodeId('12'), '12')
+  assert.equal(inputNodeId(12), '12')
+  assert.equal(inputNodeId({ nodeId: '12', node: {} }), '12')
+  assert.equal(inputNodeId(undefined), '')
+  assert.equal(inputNodeId(null), '')
+})
+
+test('the ids the check gives really switch an unused input off', () => {
+  // The shape validateCustomKeyframeWorkflow / validateCustomVideoWorkflow return.
+  const found = { referenceImage2: '3', outputVideo: '9' }
+  const workflow = {
+    3: { class_type: 'LoadImage', inputs: { image: 'old.png' } },
+    6: { class_type: 'Model', inputs: { extra: ['3', 0] } },
+    9: { class_type: 'SaveVideo', inputs: { video: ['6', 0] } },
+  }
+  const info = { Model: { input: { optional: { extra: ['IMAGE'] } } } }
+  const result = switchOffUnusedPictureInputs(workflow, [inputNodeId(found.referenceImage2)].filter(Boolean), info, [inputNodeId(found.outputVideo)].filter(Boolean))
+  assert.deepEqual(result.switchedOff, ['3'])
+  assert.equal(result.workflow[3], undefined)
+  assert.deepEqual(result.workflow[6].inputs, {})
 })
