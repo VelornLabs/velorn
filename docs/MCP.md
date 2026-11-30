@@ -143,6 +143,7 @@ Tools that can work without an open project include:
 - ComfyUI connection/setup tools
 - workflow inspection tools
 - `list_glsl_effects`
+- `list_luts`
 
 Most timeline, asset, generation, caption, and export tools need an open project and an up-to-date project snapshot.
 
@@ -459,12 +460,13 @@ Search Pexels photos for "ocean drone shots" with search_stock_media. Show me th
 | Tool | Purpose |
 | --- | --- |
 | `add_solid_color` | Preview/create a color or black constant asset and optionally place it on the timeline. |
-| `add_adjustment_clip` | Preview/create an adjustment clip for color, blur, GLSL, and keyframed effects. |
+| `add_adjustment_clip` | Preview/create an adjustment clip for color, blur, LUT, GLSL, and keyframed effects. `adjustments.lut` takes `{ lutId, amount }`; settings that cannot be used are returned in `warnings` and `ignoredAdjustmentKeys`. |
 | `duplicate_clip` | Duplicate a clip while preserving style, transform, effects, and keyframes. |
 | `add_text_clip` | Create a text clip with typography, transform, animation, or keyframes. |
 | `update_text_clip` | Preview/update an existing text clip. |
 | `add_shape_clip` | Create shape clips for rectangles, rounded rectangles, ellipses, polygons, or lines. |
 | `update_shape_clip` | Preview/update an existing shape clip. |
+| `list_luts` | List the 3D LUTs in the Velorn LUT library with the `lutId` to use in `adjustments.lut`. |
 | `list_glsl_effects` | List GPU-backed effects, parameters, ranges, defaults, and presets. |
 | `add_glsl_effect` | Preview/add a GLSL effect to a visual clip. |
 | `update_glsl_effect` | Preview/update an existing GLSL effect. |

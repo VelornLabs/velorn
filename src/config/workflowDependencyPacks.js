@@ -886,43 +886,6 @@ export const WORKFLOW_DEPENDENCY_PACKS = Object.freeze({
     docsUrl: COMFY_REGISTRY_URL,
   }),
 
-  'longcat-image-edit': Object.freeze({
-    id: 'longcat-image-edit',
-    displayName: 'LongCat Image Edit',
-    requiredNodes: Object.freeze([
-      { classType: 'CLIPLoader' },
-      { classType: 'VAELoader' },
-      { classType: 'UNETLoader' },
-      { classType: 'TextEncodeQwenImageEdit' },
-      { classType: 'FluxKontextMultiReferenceLatentMethod' },
-      { classType: 'FluxGuidance' },
-      { classType: 'ImageScaleToTotalPixels' },
-      { classType: 'KSampler' },
-      { classType: 'SaveImage' },
-    ]),
-    requiredModels: Object.freeze([
-      {
-        classType: 'VAELoader',
-        inputKey: 'vae_name',
-        filename: 'ae.safetensors',
-        targetSubdir: 'vae',
-      },
-      {
-        classType: 'CLIPLoader',
-        inputKey: 'clip_name',
-        filename: 'qwen_2.5_vl_7b_fp8_scaled.safetensors',
-        targetSubdir: 'text_encoders',
-      },
-      {
-        classType: 'UNETLoader',
-        inputKey: 'unet_name',
-        filename: 'longcat_image_edit_bf16.safetensors',
-        targetSubdir: 'diffusion_models',
-      },
-    ]),
-    docsUrl: COMFY_REGISTRY_URL,
-  }),
-
   'multi-angles': Object.freeze({
     id: 'multi-angles',
     displayName: 'Multiple Angles (Character)',
@@ -956,44 +919,6 @@ export const WORKFLOW_DEPENDENCY_PACKS = Object.freeze({
         inputKey: 'lora_name',
         filename: 'Qwen-Edit-2509-Multiple-angles.safetensors',
         targetSubdir: 'loras',
-      },
-    ]),
-    docsUrl: COMFY_REGISTRY_URL,
-  }),
-
-  'longcat-text-to-image': Object.freeze({
-    id: 'longcat-text-to-image',
-    displayName: 'LongCat Text-to-Image',
-    requiredNodes: Object.freeze([
-      { classType: 'CLIPLoader' },
-      { classType: 'VAELoader' },
-      { classType: 'UNETLoader' },
-      { classType: 'CLIPTextEncode' },
-      { classType: 'FluxGuidance' },
-      { classType: 'CFGNorm' },
-      { classType: 'EmptySD3LatentImage' },
-      { classType: 'ResolutionSelector' },
-      { classType: 'KSampler' },
-      { classType: 'SaveImage' },
-    ]),
-    requiredModels: Object.freeze([
-      {
-        classType: 'VAELoader',
-        inputKey: 'vae_name',
-        filename: 'ae.safetensors',
-        targetSubdir: 'vae',
-      },
-      {
-        classType: 'CLIPLoader',
-        inputKey: 'clip_name',
-        filename: 'qwen_2.5_vl_7b_fp8_scaled.safetensors',
-        targetSubdir: 'text_encoders',
-      },
-      {
-        classType: 'UNETLoader',
-        inputKey: 'unet_name',
-        filename: 'longcat_image_bf16.safetensors',
-        targetSubdir: 'diffusion_models',
       },
     ]),
     docsUrl: COMFY_REGISTRY_URL,

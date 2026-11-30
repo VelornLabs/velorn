@@ -32,7 +32,7 @@ const READ_TOOLS = new Set([
   'get_comfy_router_status', 'get_create_models', 'get_local_voice_status',
   'list_recent_projects', 'get_caption_status', 'get_music_video_status', 'analyze_timeline',
   'analyze_music_video_workflow', 'list_glsl_effects', 'inspect_clip_effects', 'inspect_compound',
-  'inspect_clip_audio', 'list_fonts', 'list_export_presets', 'get_export_status',
+  'inspect_clip_audio', 'list_fonts', 'list_luts', 'list_export_presets', 'get_export_status',
   'get_transport_state', 'inspect_source_frame', 'inspect_edit_point', 'get_storyboard',
   'get_production_guide', 'get_production_run', 'check_export_readiness',
   'search_research_sources', 'read_research_page', 'get_agent_download_status',

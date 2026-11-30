@@ -234,7 +234,7 @@ export const CORE_NODE_HINTS = Object.freeze({
   EmptySD3LatentImage: createCoreNodeHint({
     classType: 'EmptySD3LatentImage',
     docsUrl: `${COMFY_REGISTRY_URL}`,
-    notes: 'Core SD3-style latent node used by Flux/LongCat graphs. Update ComfyUI if this is missing.',
+    notes: 'Core SD3-style latent node used by Flux graphs. Update ComfyUI if this is missing.',
   }),
   Flux2Scheduler: createCoreNodeHint({
     classType: 'Flux2Scheduler',
@@ -455,7 +455,7 @@ export const CORE_NODE_HINTS = Object.freeze({
   TextEncodeQwenImageEdit: createCoreNodeHint({
     classType: 'TextEncodeQwenImageEdit',
     docsUrl: `${COMFY_REGISTRY_URL}`,
-    notes: 'Native Qwen/LongCat image edit support ships with newer ComfyUI builds.',
+    notes: 'Native Qwen image edit support ships with newer ComfyUI builds.',
   }),
   TextEncodeQwenImageEditPlus: createCoreNodeHint({
     classType: 'TextEncodeQwenImageEditPlus',
@@ -513,9 +513,9 @@ export const MANUAL_NODE_HINTS = Object.freeze({
   }),
   CFGNorm: createManualNodeHint({
     classType: 'CFGNorm',
-    displayName: 'LongCat helper node',
-    notes: 'Install the LongCat/Flux helper nodes through the Comfy Registry or ComfyUI Manager if this is missing.',
-    searchTerm: 'CFGNorm LongCat ComfyUI',
+    displayName: 'CFGNorm helper node',
+    notes: 'Install the CFGNorm helper nodes through the Comfy Registry or ComfyUI Manager if this is missing.',
+    searchTerm: 'CFGNorm ComfyUI',
   }),
   ComfyMathExpression: createManualNodeHint({
     classType: 'ComfyMathExpression',
@@ -531,8 +531,8 @@ export const MANUAL_NODE_HINTS = Object.freeze({
   }),
   FluxKontextMultiReferenceLatentMethod: createManualNodeHint({
     classType: 'FluxKontextMultiReferenceLatentMethod',
-    displayName: 'Flux/LongCat helper node',
-    notes: 'Install the Flux Kontext/LongCat helper nodes through the Comfy Registry or ComfyUI Manager if this is missing.',
+    displayName: 'Flux helper node',
+    notes: 'Install the Flux Kontext helper nodes through the Comfy Registry or ComfyUI Manager if this is missing.',
     searchTerm: 'FluxKontextMultiReferenceLatentMethod',
   }),
   FrameInterpolate: createManualNodeHint({
@@ -1005,17 +1005,6 @@ export const MODEL_INSTALL_RECIPES = Object.freeze({
     licenseUrl: 'https://huggingface.co/lightx2v/Wan2.2-Lightning',
     sizeBytes: 1226977424,
     notes: 'Speed LoRA used by the bundled WAN 2.2 text-to-video workflow.',
-  }),
-  [modelKey('diffusion_models', 'longcat_image_bf16.safetensors')]: createModelRecipe({
-    filename: 'longcat_image_bf16.safetensors',
-    targetSubdir: 'diffusion_models',
-    displayName: 'LongCat Image BF16 diffusion model',
-    downloadUrl: hfResolve('Comfy-Org/LongCat-Image', 'split_files/diffusion_models/longcat_image_bf16.safetensors'),
-    sourceUrl: hfBlob('Comfy-Org/LongCat-Image', 'split_files/diffusion_models/longcat_image_bf16.safetensors'),
-    licenseUrl: 'https://huggingface.co/Comfy-Org/LongCat-Image',
-    sizeBytes: 12541383144,
-    sha256: '7c83c314a3d879d43e5700072033256000f46a56900ae48b209a77ac1921488b',
-    notes: 'Primary local text-to-image model used by the bundled LongCat workflow.',
   }),
   [modelKey('diffusion_models', 'ernie-image-turbo.safetensors')]: createModelRecipe({
     filename: 'ernie-image-turbo.safetensors',

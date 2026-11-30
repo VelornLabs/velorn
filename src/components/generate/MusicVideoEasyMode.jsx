@@ -2,6 +2,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import {
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clipboard,
   Edit3,
   FileText,
@@ -692,6 +694,10 @@ export default function MusicVideoEasyMode({
   const [isQueuingVideos, setIsQueuingVideos] = useState(false)
   const [isAssemblingTimeline, setIsAssemblingTimeline] = useState(false)
   const [mediaPreview, setMediaPreview] = useState(null)
+  // Stepping left and right in the big preview. The open step says how to
+  // build a shot's preview; the preview window says how to move.
+  const shotPreviewBuilderRef = useRef(null)
+  const stepMediaPreviewRef = useRef(null)
   const [replaceKeyframeTarget, setReplaceKeyframeTarget] = useState(null)
   const [replacementAssetId, setReplacementAssetId] = useState('')
   const [replacementBusy, setReplacementBusy] = useState(false)
@@ -734,7 +740,13 @@ export default function MusicVideoEasyMode({
   useEffect(() => {
     if (!mediaPreview) return
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setMediaPreview(null)
+      if (event.key === 'Escape') { setMediaPreview(null); return }
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      // Arrows keep their own job while typing, and while scrubbing a video.
+      const tag = event.target?.tagName
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || tag === 'VIDEO' || event.target?.isContentEditable) return
+      if (stepMediaPreviewRef.current?.(event.key === 'ArrowRight' ? 1 : -1)) event.preventDefault()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -847,6 +859,14 @@ export default function MusicVideoEasyMode({
     return describeSongParts(lines, normalizeSongParts(yoloMusicSongMap?.parts, lines.length) || guessSongParts(lines))
   }, [yoloMusicLyrics, yoloMusicParsedLyrics?.isTimed, yoloMusicSongMap?.parts])
   const [shotPassKey, setShotPassKey] = useState('')
+  // Shot tiles take the shape of the video, so a tall or square picture is
+  // shown whole and not cut to a wide strip. Narrow tiles fit more per row.
+  const shotTileShapeClass = aspectRatio === 'vertical_9x16' ? 'aspect-[9/16]' : aspectRatio === 'square_1x1' ? 'aspect-square' : 'h-28'
+  const shotGridClass = `grid grid-flow-row-dense gap-2 ${
+    aspectRatio === 'vertical_9x16' ? 'grid-cols-3 md:grid-cols-4 xl:grid-cols-6'
+      : aspectRatio === 'square_1x1' ? 'grid-cols-2 md:grid-cols-3 xl:grid-cols-5'
+        : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4'
+  }`
   const activeShotPass = shotPasses.find((pass) => pass.key === shotPassKey) || shotPasses[0] || null
   // One plain grid per tab, in shot order. The shots used to sit under verse
   // and chorus headings from the Song step; unless someone had tidied those
@@ -3718,6 +3738,7 @@ export default function MusicVideoEasyMode({
         shotIndex: index,
       }
     }
+    shotPreviewBuilderRef.current = previewFor
     const openPreview = (index) => {
       const preview = previewFor(index)
       if (!preview) return
@@ -3879,7 +3900,7 @@ export default function MusicVideoEasyMode({
               <span className="text-[11px] text-sf-text-muted">{plural(section.indexes.length, 'shot')}</span>
             </div>
           )}
-          <div className="grid grid-flow-row-dense grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
+          <div className={shotGridClass}>
             {section.indexes.map((index) => {
               const { scene, shot } = flatShots[index]
               const variant = getVariantForShot(scene.id, shot.id)
@@ -3903,7 +3924,7 @@ export default function MusicVideoEasyMode({
                       : 'border-sf-dark-700 bg-sf-dark-950/70 hover:border-sf-dark-500'
                   } focus:outline-none focus:ring-2 focus:ring-sf-accent/70`}
                 >
-                  <div className={`relative flex h-28 items-center justify-center overflow-hidden ${
+                  <div className={`relative flex ${shotTileShapeClass} items-center justify-center overflow-hidden ${
                     cardState.state === 'generating'
                       ? 'bg-gradient-to-br from-sf-accent/20 via-sf-dark-800 to-blue-500/20'
                       : cardState.state === 'error'
@@ -3992,6 +4013,7 @@ export default function MusicVideoEasyMode({
         shotIndex: index,
       }
     }
+    shotPreviewBuilderRef.current = previewFor
     const openPreview = (index) => {
       const preview = previewFor(index)
       if (!preview) return
@@ -4194,7 +4216,7 @@ export default function MusicVideoEasyMode({
             Click a shot to work on it. To make several at once, hold {/Mac/i.test(globalThis.navigator?.platform || '') ? 'Cmd' : 'Ctrl'} and click each one, or hold Shift and click to pick a whole range.
           </p>
           {activeShotSections.map((section) => (
-          <div key={`video-section-${section.key}`} className="grid grid-flow-row-dense grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
+          <div key={`video-section-${section.key}`} className={shotGridClass}>
             {section.indexes.map((index) => {
               const { scene, shot } = flatShots[index]
               const variant = getVariantForShot(scene.id, shot.id)
@@ -4218,7 +4240,7 @@ export default function MusicVideoEasyMode({
                       : 'border-sf-dark-700 bg-sf-dark-950/70 hover:border-sf-dark-500'
                   } focus:outline-none focus:ring-2 focus:ring-sf-accent/70`}
                 >
-                  <div className={`relative flex h-28 items-center justify-center overflow-hidden ${
+                  <div className={`relative flex ${shotTileShapeClass} items-center justify-center overflow-hidden ${
                     cardState.state === 'generating'
                       ? 'bg-gradient-to-br from-sf-accent/20 via-sf-dark-800 to-blue-500/20'
                       : cardState.state === 'error'
@@ -4437,6 +4459,46 @@ export default function MusicVideoEasyMode({
         : `${editableKeyframePrompt ? 'Keyframes' : 'Videos'} cannot be queued right now.`
       : `Regenerate this ${previewKindLabel} with ${previewWorkflowLabel}.`
 
+    // Left and right walk the shots that have something to show, tab by tab
+    // in the order they sit on the page.
+    const stepOrder = previewShotRow
+      ? (shotPasses.length ? shotPasses.flatMap((pass) => [...pass.indexes].sort((a, b) => a - b)) : flatShots.map((_, index) => index))
+        .filter((index) => {
+          const row = flatShots[index]
+          const variant = row ? getVariantForShot(row.scene.id, row.shot.id) : null
+          if (!variant) return false
+          return Boolean(getAssetUrl(editableKeyframePrompt ? yoloStoryboardAssetMap?.get(variant.key) : getVideoAssetForVariant(variant)))
+        })
+      : []
+    const stepPosition = stepOrder.indexOf(previewShotIndex)
+    const stepPreview = (delta) => {
+      if (stepPosition < 0) return false
+      const nextIndex = stepOrder[stepPosition + delta]
+      if (!Number.isInteger(nextIndex)) return false
+      const nextPreview = shotPreviewBuilderRef.current?.(nextIndex)
+      if (!nextPreview || nextPreview.kind !== mediaPreview.kind) return false
+      const nextPass = shotPasses.find((pass) => pass.indexes.includes(nextIndex))
+      if (nextPass && nextPass.key !== activeShotPass?.key) setShotPassKey(nextPass.key)
+      setSelectedShotIndex(nextIndex)
+      setMediaPreview(nextPreview)
+      return true
+    }
+    stepMediaPreviewRef.current = stepPreview
+    const canStepBack = stepPosition > 0
+    const canStepForward = stepPosition >= 0 && stepPosition < stepOrder.length - 1
+    const renderStepButton = (delta, enabled) => (
+      <button
+        type="button"
+        onClick={() => stepPreview(delta)}
+        disabled={!enabled}
+        className={`absolute top-1/2 z-10 -translate-y-1/2 rounded-full border border-white/20 bg-sf-dark-950/80 p-2 text-white shadow-lg backdrop-blur transition-colors hover:bg-sf-dark-800 focus:outline-none focus:ring-2 focus:ring-sf-accent disabled:cursor-not-allowed disabled:opacity-30 ${delta < 0 ? 'left-3' : 'right-3'}`}
+        title={delta < 0 ? 'Previous shot (left arrow key)' : 'Next shot (right arrow key)'}
+        aria-label={delta < 0 ? 'Previous shot' : 'Next shot'}
+      >
+        {delta < 0 ? <ChevronLeft className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
+      </button>
+    )
+
     return (
       <div
         className="fixed inset-0 z-50 overflow-y-auto bg-black/80 px-4 py-6 backdrop-blur-sm"
@@ -4457,6 +4519,11 @@ export default function MusicVideoEasyMode({
                   <div className="mt-1 truncate text-[10px] text-sf-text-muted">{mediaPreview.subtitle}</div>
                 )}
               </div>
+              {stepOrder.length > 1 && stepPosition >= 0 && (
+                <div className="ml-auto flex-shrink-0 self-center text-xs tabular-nums text-sf-text-muted">
+                  {stepPosition + 1} of {stepOrder.length}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => setMediaPreview(null)}
@@ -4467,7 +4534,9 @@ export default function MusicVideoEasyMode({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex max-h-[72vh] items-center justify-center bg-black">
+            <div className="relative flex max-h-[72vh] items-center justify-center bg-black">
+              {stepOrder.length > 1 && stepPosition >= 0 && renderStepButton(-1, canStepBack)}
+              {stepOrder.length > 1 && stepPosition >= 0 && renderStepButton(1, canStepForward)}
               {mediaPreview.kind === 'video' ? (
                 <video
                   key={previewUrl}

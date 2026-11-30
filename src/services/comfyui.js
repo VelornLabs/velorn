@@ -14,6 +14,7 @@ import {
 } from './comfyPartnerAuth'
 import { extractCreditCountFromText } from '../utils/comfyCredits'
 import { buildYue2Workflow } from './musicGenerationModels.mjs'
+import { extractComboChoices } from './comfyComboChoices.mjs'
 import { submitManagedGeneration } from './generationSpending'
 import {
   MUSIC_VIDEO_SHOT_DEFAULTS,
@@ -69,24 +70,6 @@ function modelPathBasename(value) {
   if (!normalized) return ''
   const parts = normalized.split(/[\\/]+/)
   return parts[parts.length - 1] || ''
-}
-
-function extractComboChoicesFromSpec(inputSpec) {
-  const asList = (values) => Array.isArray(values)
-    ? values.map((entry) => String(entry || '').trim()).filter(Boolean)
-    : []
-  if (!inputSpec) return []
-  if (Array.isArray(inputSpec)) {
-    const [first] = inputSpec
-    if (Array.isArray(first)) return asList(first)
-    if (first && typeof first === 'object') {
-      return asList(first.values || first.choices || first.options || first.enum)
-    }
-  }
-  if (typeof inputSpec === 'object') {
-    return asList(inputSpec.values || inputSpec.choices || inputSpec.options || inputSpec.enum)
-  }
-  return []
 }
 
 function getSchemaInputSpec(nodeSchema, inputKey) {
@@ -926,7 +909,7 @@ class ComfyUIService {
       for (const entry of pending) {
         const nodeSchema = objectInfo[entry.classType]
         if (!nodeSchema) continue
-        const choices = extractComboChoicesFromSpec(getSchemaInputSpec(nodeSchema, entry.inputKey))
+        const choices = extractComboChoices(getSchemaInputSpec(nodeSchema, entry.inputKey))
         if (choices.length === 0) continue
         const lowerValue = entry.value.toLowerCase()
         if (choices.some((choice) => String(choice).toLowerCase() === lowerValue)) continue

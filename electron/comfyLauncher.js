@@ -32,6 +32,9 @@ const LOG_RING_MAX = 2000
 const LOG_FILE_MAX_BYTES = 50 * 1024 * 1024 // 50 MB per session before rotating
 const STATE_EVENT = 'state'
 const LOG_EVENT = 'log'
+// The startup timeout is only a "this is slow" warning; probing never gives up.
+const SLOW_START_PROBE_MS = 2000
+const SLOW_START_MESSAGE = 'ComfyUI is taking longer than usual to start. Still waiting.'
 
 const DEFAULT_CONFIG = Object.freeze({
   launcherMode: 'script',
@@ -1391,27 +1394,30 @@ class ComfyLauncher extends EventEmitter {
   _startMacAppProbing(httpBase, timeoutMs) {
     this._stopProbing()
     const startedAt = nowMs()
+    let slow = false
+    const live = () => this._state === 'starting' && this._ownership === 'app'
     const tick = async () => {
-      if (this._state !== 'starting' || this._ownership !== 'app') return
+      if (!live()) return
       const elapsed = nowMs() - startedAt
-      if (elapsed > timeoutMs) {
-        const message = `ComfyUI.app did not respond on ${httpBase || 'the configured endpoint'} after ${Math.round(elapsed / 1000)}s.`
-        this._appendLog('system', message)
-        this._ownership = 'none'
-        this._pid = null
-        this._setState('idle', { statusMessage: message, error: 'startup-timeout' })
-        this._closeLogFile()
-        return
+      if (!slow && elapsed > timeoutMs) {
+        // Slow is not failed: warn once and keep waiting. Stop/Restart still work.
+        slow = true
+        this._appendLog('system', `ComfyUI.app has not responded on ${httpBase || 'the configured endpoint'} after ${Math.round(elapsed / 1000)}s. Still waiting.`)
+        this._setState('starting', { statusMessage: SLOW_START_MESSAGE })
       }
+      const again = () => { this._probeTimer = setTimeout(tick, slow ? SLOW_START_PROBE_MS : 750) }
 
       const portOpen = await isPortOpen(httpBase, 500)
+      if (!live()) return
       if (!portOpen) {
-        this._probeTimer = setTimeout(tick, 750)
+        again()
         return
       }
       const probe = await probeHttp(httpBase, 1500)
+      if (!live()) return
       if (probe.ok) {
         const pid = await this._findOwningPidFor(httpBase)
+        if (!live()) return
         this._pid = pid || null
         this._ownership = 'app'
         this._setState('running', {
@@ -1420,7 +1426,7 @@ class ComfyLauncher extends EventEmitter {
         this._probeTimer = null
         return
       }
-      this._probeTimer = setTimeout(tick, 750)
+      again()
     }
     this._probeTimer = setTimeout(tick, 500)
   }
@@ -1547,29 +1553,36 @@ class ComfyLauncher extends EventEmitter {
   _startProbing(httpBase, timeoutMs) {
     this._stopProbing()
     const startedAt = nowMs()
+    const child = this._child
+    let slow = false
+    // A Stop, Restart or exit ends this probe; only a child exit means failure.
+    const live = () => Boolean(child) && this._child === child && this._state === 'starting'
     const tick = async () => {
-      if (!this._child) return
+      if (!live()) return
       const elapsed = nowMs() - startedAt
-      if (elapsed > timeoutMs) {
-        this._appendLog('system', `Startup probe timed out after ${Math.round(elapsed / 1000)}s. Killing process.`)
-        this._setState('stopping', { statusMessage: 'ComfyUI did not become ready in time. Stopping.', error: 'startup-timeout' })
-        try { await killProcessTree(this._child) } catch (_) { /* ignore */ }
-        return
+      if (!slow && elapsed > timeoutMs) {
+        // Slow is not failed: warn once and keep waiting. Never kill by the clock.
+        slow = true
+        this._appendLog('system', `ComfyUI has not responded after ${Math.round(elapsed / 1000)}s. Still waiting.`)
+        this._setState('starting', { statusMessage: SLOW_START_MESSAGE })
       }
+      const again = () => { this._probeTimer = setTimeout(tick, slow ? SLOW_START_PROBE_MS : 750) }
 
       const portOpen = await isPortOpen(httpBase, 500)
+      if (!live()) return
       if (!portOpen) {
-        this._probeTimer = setTimeout(tick, 750)
+        again()
         return
       }
       const probe = await probeHttp(httpBase, 1500)
+      if (!live()) return
       if (probe.ok) {
         this._ownership = 'ours'
         this._setState('running', { statusMessage: `ComfyUI ready at ${httpBase} (pid ${this._pid}).` })
         this._probeTimer = null
         return
       }
-      this._probeTimer = setTimeout(tick, 750)
+      again()
     }
     this._probeTimer = setTimeout(tick, 500)
   }

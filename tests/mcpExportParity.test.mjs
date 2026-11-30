@@ -528,3 +528,14 @@ test('packaged workflow filename aliases preserve legacy ACE and resolve YuE2 ex
   assert.equal(derive('music_generation_yue2.json'), 'music-gen-yue2')
   assert.match(source, /inspectExportFileNative\(args, \{ ffprobePath \}\)/)
 })
+
+// Issue 136: a tall timeline exported tall is delivered as it is. Fill is only
+// the default when the output's shape differs from the timeline's (a reframe).
+test('a timeline that already has the output shape is not enlarged to fill', () => {
+  const tall = { ...timeline, width: 1080, height: 1920 }
+  assert.equal(resolveMcpExportPlan({ resolution: 'project' }, tall).options.deliveryFraming, 'fit')
+  assert.equal(resolveMcpExportPlan({ resolution: 'vertical_720' }, tall).options.deliveryFraming, 'fit')
+  assert.equal(resolveMcpExportPlan({ resolution: 'vertical_720' }, timeline).options.deliveryFraming, 'fill')
+  assert.equal(resolveMcpExportPlan({ target: 'h264_square_720' }, tall).options.deliveryFraming, 'fill')
+  assert.equal(resolveMcpExportPlan({ resolution: 'project', deliveryFraming: 'fill' }, tall).options.deliveryFraming, 'fill')
+})

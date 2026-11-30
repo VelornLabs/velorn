@@ -1,39 +1,10 @@
 import jsonata from 'jsonata'
 import { comfyui } from './comfyui'
+import { extractComboChoices } from './comfyComboChoices.mjs'
 import { getWorkflowDependencyPack } from '../config/workflowDependencyPacks'
 import { BUILTIN_WORKFLOW_PATHS } from '../config/workflowRegistry'
 
 const COMFY_CREDITS_PER_USD = 211
-
-function asStringList(values) {
-  if (!Array.isArray(values)) return []
-  return values
-    .map((value) => String(value || '').trim())
-    .filter(Boolean)
-}
-
-function extractChoiceListFromSpec(inputSpec) {
-  if (!inputSpec) return []
-
-  if (Array.isArray(inputSpec)) {
-    const [first, configuration] = inputSpec
-    if (Array.isArray(first)) return asStringList(first)
-    // Current ComfyUI schemas use ["COMBO", { options: [...] }], while
-    // older nodes place the choices directly in the first tuple item.
-    if (first === 'COMBO' && configuration && typeof configuration === 'object') {
-      return asStringList(configuration.options || configuration.choices || configuration.values || configuration.enum)
-    }
-    if (first && typeof first === 'object') {
-      return asStringList(first.values || first.choices || first.options || first.enum)
-    }
-  }
-
-  if (inputSpec && typeof inputSpec === 'object') {
-    return asStringList(inputSpec.values || inputSpec.choices || inputSpec.options || inputSpec.enum)
-  }
-
-  return []
-}
 
 function getInputSpec(nodeSchema, inputKey) {
   const requiredSpec = nodeSchema?.input?.required?.[inputKey]
@@ -522,7 +493,7 @@ export async function checkWorkflowDependencies(workflowId, options = {}) {
     }
 
     const inputSpec = getInputSpec(nodeSchema, inputKey)
-    const choices = extractChoiceListFromSpec(inputSpec)
+    const choices = extractComboChoices(inputSpec)
 
     if (choices.length === 0) {
       unresolvedModels.push({
