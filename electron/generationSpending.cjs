@@ -3,6 +3,7 @@
 const { createHash } = require('node:crypto')
 const { classifyGenerationGraph } = require('./generationSpendingPolicy.cjs')
 const { localTrustCandidate } = require('./generationLocalWorkflowTrust.cjs')
+const { isActiveRemoteOrigin } = require('./comfyRemoteConnection.cjs')
 
 const STATUS_SETTING_KEY = 'generationSpendingPolicy'
 const CHANNELS = Object.freeze({
@@ -28,7 +29,8 @@ function endpointValue(value) {
   if (typeof value !== 'string' || value.length > 2048) throw fault('INVALID_ENDPOINT', 'Choose a configured loopback ComfyUI connection.')
   let url
   try { url = new URL(value) } catch { throw fault('INVALID_ENDPOINT', 'Choose a configured loopback ComfyUI connection.') }
-  if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)
+  // This computer, or the one ComfyUI on another computer the person switched on in Settings.
+  if (!['http:', 'https:'].includes(url.protocol) || !(['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname) || isActiveRemoteOrigin(url.origin))
     || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
     throw fault('INVALID_ENDPOINT', 'Managed generation accepts only the configured loopback ComfyUI connection.')
   }

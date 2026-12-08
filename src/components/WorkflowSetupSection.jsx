@@ -29,7 +29,7 @@ import ApiKeyDialog from './ApiKeyDialog'
 import { useI18n } from '../i18n/I18nContext'
 import { COMFY_PARTNER_KEY_CHANGED_EVENT } from '../services/comfyPartnerAuth'
 import { WORKFLOW_SETUP_STARTER_KITS, getWorkflowSetupGalleryMeta } from '../config/workflowSetupGallery'
-import { checkLocalComfyConnection, getLocalComfyConnectionSync } from '../services/localComfyConnection'
+import { checkLocalComfyConnection, getLocalComfyConnectionSync, isComfyRemoteActive } from '../services/localComfyConnection'
 import {
   WORKFLOW_SETUP_SECTION_ID,
   buildWorkflowInstallPlan,
@@ -809,6 +809,12 @@ const WorkflowSetupSection = memo(function WorkflowSetupSection() {
   }) => {
     if (!plan?.hasActionableTasks) {
       setStatusMessage(emptyMessage || 'There is nothing installable in this selection.')
+      return
+    }
+
+    // ComfyUI on another computer: a download here would land on the wrong computer.
+    if (isComfyRemoteActive()) {
+      setStatusMessage("ComfyUI is on another computer, so Velorn can't install there. Copy the list of what is missing and put the files on that computer.")
       return
     }
 

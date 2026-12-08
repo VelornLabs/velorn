@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import comfyui, { modifyMaskWorkflow } from '../services/comfyui';
 import { getBundledWorkflowPath } from '../config/workflowRegistry';
-import { hydrateLocalComfyConnection } from '../services/localComfyConnection';
+import { COMFY_CONNECTION_CHANGED_EVENT, hydrateLocalComfyConnection, isComfyRemoteActive } from '../services/localComfyConnection';
 
 // Store the base workflow in memory after first load
 let cachedWorkflows = {};
@@ -78,6 +78,23 @@ export function useComfyUI() {
     const interval = setInterval(checkConnection, 30000);
     return () => clearInterval(interval);
   }, [wsConnected, checkHttpConnection]);
+
+  // "ComfyUI on another computer" switched on or off: look at the new address
+  // now instead of at the next half-minute check. A new port on this computer
+  // is left to the usual check, as before.
+  const wasRemoteRef = useRef(isComfyRemoteActive());
+  useEffect(() => {
+    const changed = (event) => {
+      const isRemote = event?.detail?.remote === true;
+      const involved = isRemote || wasRemoteRef.current;
+      wasRemoteRef.current = isRemote;
+      if (!involved) return;
+      wsAttemptCount.current = 0;
+      void recheckConnection();
+    };
+    window.addEventListener(COMFY_CONNECTION_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(COMFY_CONNECTION_CHANGED_EVENT, changed);
+  }, [recheckConnection]);
 
   // Track which node is currently executing (for progress estimation)
   const [currentNode, setCurrentNode] = useState(null);

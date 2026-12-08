@@ -112,7 +112,7 @@ const {
 } = require('./mcpServer')
 const { loadMyWorkflowCatalog } = require('./myWorkflowCatalog')
 const {
-  REQUEST_HEADER_REWRITE_URLS,
+  requestHeaderRewriteUrls,
   rewriteAppRequestHeaders,
 } = require('./requestHeaderRewrite')
 const { listSystemFonts } = require('./systemFonts')
@@ -135,6 +135,9 @@ const SPLASH_MIN_DURATION_MS = 4500  // Minimum time splash is visible (Resolve-
 const COMFYUI_CHECK_MS = 2500        // Max wait for ComfyUI
 const STEP_DELAY_MS = 400            // Delay between status messages
 const COMFY_CONNECTION_SETTING_KEY = 'comfyConnection'
+// "Use ComfyUI on another computer": the one switched-on address, if any.
+const comfyRemote = require('./comfyRemoteConnection.cjs')
+const { findAccessToken: findComfyCloudAccessToken } = require('./comfyCloudTokenScan.cjs')
 const DEFAULT_LOCAL_COMFY_PORT = 8188
 const COMFY_CLOUD_CREDITS_PER_USD = 211
 const MAIN_WINDOW_STATE_SETTING_KEY = 'mainWindowState'
@@ -325,7 +328,7 @@ function getGenerationRuns() {
   if (!generationRuns) {
     generationRuns = createGenerationRuns({
     storageDir: path.join(app.getPath('userData'), 'generation-runs'),
-    getEndpoint: async () => `http://127.0.0.1:${await resolveLocalComfyPort()}`,
+    getEndpoint: () => resolveComfyEndpoint(),
     getContext: async () => {
       const result = await performMcpRendererAction({ action: 'get_transport_state' })
       const context = result.agentContext?.context
@@ -371,7 +374,7 @@ const generationSpending = registerGenerationSpendingIpc({
     if (signal?.aborted || isCurrent?.() !== true) throw new Error('The spending-policy change was cancelled.')
     return { ...settings, [GENERATION_SPENDING_SETTING_KEY]: policy }
   }),
-  getEndpoint: async () => `http://127.0.0.1:${await resolveLocalComfyPort()}`,
+  getEndpoint: () => resolveComfyEndpoint(),
   getApiKey: async () => String((await readSettingsRaw())?.comfyApiKeyComfyOrg || '').trim(),
   getContext: async () => {
     const result = await performMcpRendererAction({ action: 'get_transport_state' })
@@ -2399,15 +2402,6 @@ async function getComfyCloudCreditBalanceFromEmbeddedComfy() {
 
   const script = `
     (async () => {
-      const parseMaybeJson = (value) => {
-        if (typeof value !== 'string') return value;
-        try {
-          return JSON.parse(value);
-        } catch (_) {
-          return value;
-        }
-      };
-
       const readRequest = (request) => new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error || new Error('IndexedDB request failed'));
@@ -2465,42 +2459,8 @@ async function getComfyCloudCreditBalanceFromEmbeddedComfy() {
         }
       };
 
-      const findAccessToken = (values) => {
-        const queue = values.map(parseMaybeJson);
-        const seen = new Set();
-
-        while (queue.length > 0) {
-          const current = parseMaybeJson(queue.shift());
-          if (!current) continue;
-
-          if (typeof current === 'string') {
-            if (current.startsWith('{') || current.startsWith('[')) {
-              queue.push(parseMaybeJson(current));
-            }
-            continue;
-          }
-
-          if (typeof current !== 'object') continue;
-          if (seen.has(current)) continue;
-          seen.add(current);
-
-          const token = current?.stsTokenManager?.accessToken
-            || current?.value?.stsTokenManager?.accessToken
-            || current?.accessToken
-            || current?.oauthAccessToken;
-          if (typeof token === 'string' && token.length > 20) {
-            return token;
-          }
-
-          for (const value of Object.values(current)) {
-            if (value && (typeof value === 'object' || typeof value === 'string')) {
-              queue.push(value);
-            }
-          }
-        }
-
-        return '';
-      };
+      // The search itself lives in comfyCloudTokenScan.cjs so it can be tested.
+      ${findComfyCloudAccessToken.toString()}
 
       const values = [
         ...(await readFirebaseIndexedDbValues()),
@@ -2870,6 +2830,20 @@ async function resolveLocalComfyPort() {
   } catch {
     return DEFAULT_LOCAL_COMFY_PORT
   }
+}
+
+// Where generation is sent: ComfyUI on this computer, unless the person
+// switched on "ComfyUI on another computer" in Settings. Read fresh each time,
+// like the port, so a request never goes to an address Settings no longer holds.
+async function resolveComfyEndpoint() {
+  let settings = null
+  try { settings = JSON.parse(await fs.readFile(settingsPath, 'utf8')) } catch { /* Defaults below. */ }
+  const remote = comfyRemote.activate(settings?.[comfyRemote.SETTING_KEY])
+  syncRemoteHeaderRewrite()
+  if (remote) return remote
+  const raw = settings?.[COMFY_CONNECTION_SETTING_KEY]
+  const port = sanitizeLocalComfyPort(raw && typeof raw === 'object' ? raw.port : raw) || DEFAULT_LOCAL_COMFY_PORT
+  return `http://127.0.0.1:${port}`
 }
 
 async function checkComfyUIRunning(portOverride = null, timeoutMs = COMFYUI_CHECK_MS) {
@@ -4163,6 +4137,23 @@ async function refreshSettingsDependentCaches() {
     await refreshLauncherConfigCache()
   } catch (error) {
     console.warn('[settings] failed to refresh dependent caches:', error?.message || error)
+  }
+  await refreshComfyRemote()
+}
+
+// "ComfyUI on another computer" switched on, off, or pointed somewhere else.
+// The address changed just as it does with a new port, so approvals that were
+// waiting are dropped. (A request already on its way re-reads the address
+// before it is sent and stops by itself: see resolveComfyEndpoint.)
+async function refreshComfyRemote() {
+  try {
+    const before = comfyRemote.activeOrigin()
+    const after = comfyRemote.activate((await readSettingsRaw())?.[comfyRemote.SETTING_KEY])
+    if (after === before) return
+    generationSpending.cancelPending('connection-changed')
+    syncRemoteHeaderRewrite()
+  } catch (error) {
+    console.warn('[comfy-remote] failed to apply the setting:', error?.message || error)
   }
 }
 
@@ -8842,15 +8833,33 @@ ipcMain.handle('export:checkNvenc', async (event, options = {}) => {
 // YouTube embedded-player contract requires desktop clients to identify
 // themselves with one. requestHeaderRewrite adds Velorn's installed app ID
 // only to youtube.com/youtube-nocookie.com /embed/ document requests.
+// The same rewrite covers the one ComfyUI on another computer the person
+// switched on in Settings, and only that address. With the switch off the
+// list and the rewrite are exactly the loopback ones.
+let headerRewriteRemote = null
 function installRequestHeaderRewrite() {
-  const filter = { urls: REQUEST_HEADER_REWRITE_URLS }
-  session.defaultSession.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
-    callback({ requestHeaders: rewriteAppRequestHeaders(details) })
-  })
+  const install = (remote) => {
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: requestHeaderRewriteUrls(remote) }, (details, callback) => {
+      callback({ requestHeaders: rewriteAppRequestHeaders(details, remote) })
+    })
+  }
+  const remote = comfyRemote.activeOrigin()
+  try { install(remote) } catch (error) {
+    // An address Electron cannot match on must never cost the loopback rewrite.
+    console.warn('[comfy-remote] header rewrite for the other computer could not be installed:', error?.message || error)
+    install('')
+  }
+  headerRewriteRemote = remote
+}
+
+function syncRemoteHeaderRewrite() {
+  if (headerRewriteRemote === null || !app.isReady()) return
+  if (comfyRemote.activeOrigin() !== headerRewriteRemote) installRequestHeaderRewrite()
 }
 
 app.whenReady().then(async () => {
   registerFileProtocol()
+  try { comfyRemote.activate(JSON.parse(fsSync.readFileSync(settingsPath, 'utf8'))?.[comfyRemote.SETTING_KEY]) } catch { /* No settings yet: off. */ }
   installRequestHeaderRewrite()
   getGenerationRuns()
   mcpServer = createComfyStudioMcpServer({

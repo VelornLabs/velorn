@@ -103,7 +103,8 @@ export async function fetchComfyUIWorkflow(path) {
   const comfyBase = getLocalComfyHttpBaseSync()
   try {
     const workflowPath = String(path || '')
-    if (workflowPath.startsWith('http') && !isLoopbackHttpUrl(workflowPath)) {
+    // This computer, or the ComfyUI address in use ("ComfyUI on another computer" in Settings).
+    if (workflowPath.startsWith('http') && !isLoopbackHttpUrl(workflowPath) && !workflowPath.startsWith(`${comfyBase}/`)) {
       return {
         success: false,
         error: 'Remote template URLs are disabled. Use local ComfyUI only.',

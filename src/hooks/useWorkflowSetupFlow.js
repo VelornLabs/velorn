@@ -10,6 +10,8 @@ import {
   startComfyLauncher,
   waitForComfyLauncherState,
 } from '../services/comfyLauncher'
+import { COMFY_CONNECTION_CHANGED_EVENT, isComfyRemoteActive } from '../services/localComfyConnection'
+import { buildRemoteInstallList } from '../services/remoteModelList.mjs'
 
 const COMFY_ROOT_PATH_SETTING_KEY = 'comfyRootPath'
 // Downloads need working room beyond the payload itself (temp files, other
@@ -111,6 +113,15 @@ export function useWorkflowSetupFlow({ dependencyCheck, isConnected, recheck }) 
   const [restartCapability, setRestartCapability] = useState('none')
   const phaseRef = useRef('idle')
   const installTokenRef = useRef(0)
+  // "ComfyUI on another computer": nothing can be downloaded onto that computer
+  // from here, so the missing files are listed instead (mode 'remote-list').
+  const [remote, setRemote] = useState(() => isComfyRemoteActive())
+  useEffect(() => {
+    const changed = () => setRemote(isComfyRemoteActive())
+    changed()
+    window.addEventListener(COMFY_CONNECTION_CHANGED_EVENT, changed)
+    return () => window.removeEventListener(COMFY_CONNECTION_CHANGED_EVENT, changed)
+  }, [])
 
   const setFlowPhase = useCallback((nextPhase, error = '') => {
     phaseRef.current = nextPhase
@@ -234,9 +245,10 @@ export function useWorkflowSetupFlow({ dependencyCheck, isConnected, recheck }) 
   }, [])
 
   useEffect(() => {
+    if (remote) return
     if (!hasActionableTasks && !manualOnlyBlocked) return
     void validateRoot()
-  }, [hasActionableTasks, manualOnlyBlocked, validateRoot])
+  }, [remote, hasActionableTasks, manualOnlyBlocked, validateRoot])
 
   useEffect(() => {
     if (!hasActionableTasks) return
@@ -247,6 +259,7 @@ export function useWorkflowSetupFlow({ dependencyCheck, isConnected, recheck }) 
   useEffect(() => {
     let cancelled = false
     setDiskSpace({ checked: false, freeBytes: null, destinations: [] })
+    if (remote) return undefined
     if (!hasActionableTasks || !rootValidation.isValid) return undefined
     const api = typeof window !== 'undefined' ? window.electronAPI : null
     if (!api?.getWorkflowSetupDiskSpace) return undefined
@@ -266,7 +279,7 @@ export function useWorkflowSetupFlow({ dependencyCheck, isConnected, recheck }) 
       }
     })()
     return () => { cancelled = true }
-  }, [hasActionableTasks, rootValidation.isValid, rootValidation.normalizedPath, dependencyCheck?.checkedAt])
+  }, [remote, hasActionableTasks, rootValidation.isValid, rootValidation.normalizedPath, dependencyCheck?.checkedAt])
 
   const insufficientDiskSpace = Boolean(
     diskSpace.checked
@@ -320,6 +333,8 @@ export function useWorkflowSetupFlow({ dependencyCheck, isConnected, recheck }) 
   const startSetup = useCallback(async () => {
     if (phaseRef.current === 'installing' || phaseRef.current === 'restarting') return
     if (!plan?.hasActionableTasks) return
+    // Never download onto this computer for a ComfyUI that runs on another one.
+    if (isComfyRemoteActive()) return
 
     const api = typeof window !== 'undefined' ? window.electronAPI : null
     if (!api?.installWorkflowSetup) {
@@ -434,6 +449,7 @@ export function useWorkflowSetupFlow({ dependencyCheck, isConnected, recheck }) 
     if (phase === 'needs-restart') return 'needs-restart'
     if (!isConnected) return 'hidden'
     if (!enriched || !enriched.hasBlockingIssues) return 'hidden'
+    if (remote && (hasActionableTasks || manualOnlyBlocked)) return 'remote-list'
     if (hasActionableTasks) {
       if (rootValidation.checked && !rootValidation.isValid) return 'choose-root'
       return 'setup'
@@ -441,10 +457,14 @@ export function useWorkflowSetupFlow({ dependencyCheck, isConnected, recheck }) 
     if (needsAuthOnly) return 'needs-auth'
     if (manualOnlyBlocked) return 'manual-only'
     return 'hidden'
-  }, [phase, isConnected, enriched, hasActionableTasks, rootValidation, needsAuthOnly, manualOnlyBlocked])
+  }, [phase, isConnected, enriched, remote, hasActionableTasks, rootValidation, needsAuthOnly, manualOnlyBlocked])
+
+  // What to install on the other computer, shown in mode 'remote-list'.
+  const remoteList = useMemo(() => (remote ? buildRemoteInstallList(plan) : null), [remote, plan])
 
   return {
     mode,
+    remoteList,
     phase,
     error: phaseError,
     items,

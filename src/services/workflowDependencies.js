@@ -392,6 +392,8 @@ async function resolveComfyRootPath(options = {}) {
 
 async function verifyUnresolvedModelsOnDisk(unresolvedModels, options = {}) {
   const empty = { success: false, results: [] }
+  // ComfyUI on another computer: its models are not on this disk, so there is nothing to look at here.
+  if (comfyui.isOnAnotherComputer?.()) return empty
   const api = typeof window !== 'undefined' ? window.electronAPI : null
   if (!api?.checkWorkflowSetupFiles) return empty
 

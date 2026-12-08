@@ -24,6 +24,7 @@ import {
 import { checkLocalComfyConnection } from '../services/localComfyConnection'
 import { useWorkflowSetupFlow } from '../hooks/useWorkflowSetupFlow'
 import { formatBytes } from '../hooks/useWorkflowSetupFlow'
+import RemoteModelList from './RemoteModelList'
 import useMusicPopoverStore from '../stores/musicPopoverStore'
 
 /**
@@ -397,7 +398,12 @@ function MusicPanel({ onClose, anchorRect = null, backend }) {
         </p>
       )}
 
-      {isConnected && modelsMissing && (
+      {/* ComfyUI on another computer: list what is missing there instead of downloading here. */}
+      {isConnected && setupFlow.mode === 'remote-list' && (
+        <div className="mb-2"><RemoteModelList compact list={setupFlow.remoteList} name={model.label} onCheckAgain={recheckModels} /></div>
+      )}
+
+      {isConnected && modelsMissing && setupFlow.mode !== 'remote-list' && (
         <div className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 p-2">
           {setupFlow.mode === 'choose-root' ? (
             <>

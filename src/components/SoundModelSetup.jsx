@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, Download, FolderSearch, Loader2, RotateCw } from 'lucide-react'
-import { checkLocalComfyConnection } from '../services/localComfyConnection'
+import { checkLocalComfyConnection, isComfyRemoteActive } from '../services/localComfyConnection'
+import RemoteModelList from './RemoteModelList'
 import { checkWorkflowDependencies } from '../services/workflowDependencies'
 import { useWorkflowSetupFlow } from '../hooks/useWorkflowSetupFlow'
 
@@ -65,11 +66,20 @@ export default function SoundModelSetup({ model, what, onReady, onUseCloud }) {
 
   if (ready) return justInstalled ? <p className="vc-setup-line vc-setup-ok" role="status"><Check aria-hidden="true" size={17} />{model.name} is installed and loaded. {what} you make here are free from now on.</p> : null
 
+  if (connected === false && isComfyRemoteActive()) return <section className="vc-setup" role="status">
+    <h2>Velorn can't reach ComfyUI on the other computer</h2>
+    <p>Check that the other computer is switched on and ComfyUI is running there, then check again.</p>
+    <div className="vc-row">{again}{cloud}</div>
+  </section>
+
   if (connected === false) return <section className="vc-setup" role="status">
     <h2>ComfyUI isn't running</h2>
     <p>Local models run in ComfyUI, a free program on your computer. Start it from the ComfyUI menu at the top right of Velorn, then check again. If you have never set it up, open the ComfyUI tab to get started.</p>
     <div className="vc-row">{again}{cloud}</div>
   </section>
+
+  // ComfyUI on another computer: list what is missing there instead of downloading here.
+  if (flow.mode === 'remote-list') return <RemoteModelList list={flow.remoteList} name={model.name} onCheckAgain={recheck}>{cloud}</RemoteModelList>
 
   if (flow.mode === 'needs-restart') return <section className="vc-setup" role="status">
     <h2>{model.name} is downloaded</h2>

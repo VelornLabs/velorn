@@ -3,7 +3,9 @@
  * Handles communication with the ComfyUI backend
  */
 import {
+  COMFY_CONNECTION_CHANGED_EVENT,
   checkLocalComfyConnection,
+  isComfyRemoteActive,
   getLocalComfyHttpBaseSync,
   getLocalComfyWsBaseSync,
   hydrateLocalComfyConnection,
@@ -533,6 +535,22 @@ class ComfyUIService {
     this._recentPromptByNodeId = new Map();
     this._recentPromptByNodeIdMax = 64;
     void hydrateLocalComfyConnection()
+    // "ComfyUI on another computer" switched on or off: the socket still
+    // points at the other computer. Close it so the next check connects to the
+    // right one. A new port on this computer keeps the same host and is left alone.
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener(COMFY_CONNECTION_CHANGED_EVENT, () => {
+        if (!this.ws) return
+        try {
+          if (new URL(this.ws.url).hostname === new URL(this.getWsBase()).hostname) return
+          this.ws.close()
+        } catch (_) { return }
+        this.ws = null
+        this.lastWsAttempt = 0
+        this.wsBackoffMs = 5000
+        this.wsFailCount = 0
+      })
+    }
   }
 
   /**
@@ -663,6 +681,11 @@ class ComfyUIService {
 
   getWsBase() {
     return getLocalComfyWsBaseSync()
+  }
+
+  // True while "ComfyUI on another computer" is switched on in Settings.
+  isOnAnotherComputer() {
+    return isComfyRemoteActive()
   }
 
   /**
