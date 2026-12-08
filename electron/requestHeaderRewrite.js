@@ -9,6 +9,23 @@ const REQUEST_HEADER_REWRITE_URLS = Object.freeze([
   'https://www.youtube.com/embed/*',
 ])
 
+// The same list, plus the one ComfyUI on another computer the person switched
+// on in Settings (see comfyRemoteConnection.cjs). With no such address this is
+// the list above, unchanged.
+function requestHeaderRewriteUrls(remoteOrigin = '') {
+  let remote
+  try { remote = remoteOrigin ? new URL(remoteOrigin) : null } catch { remote = null }
+  if (!remote || (remote.protocol !== 'http:' && remote.protocol !== 'https:')) return REQUEST_HEADER_REWRITE_URLS
+  const socket = remote.protocol === 'https:' ? 'wss:' : 'ws:'
+  return Object.freeze([...REQUEST_HEADER_REWRITE_URLS, `${remote.protocol}//${remote.hostname}/*`, `${socket}//${remote.hostname}/*`])
+}
+
+function isRemoteComfyRequest(target, remoteOrigin = '') {
+  if (!remoteOrigin) return false
+  const scheme = target.protocol === 'ws:' ? 'http:' : target.protocol === 'wss:' ? 'https:' : target.protocol
+  return `${scheme}//${target.host}` === remoteOrigin
+}
+
 function setHeader(headers, name, value) {
   const existingKey = Object.keys(headers).find((key) => key.toLowerCase() === name.toLowerCase())
   headers[existingKey || name] = value
@@ -27,7 +44,7 @@ function isYouTubeEmbedRequest(target) {
   return target.pathname.startsWith('/embed/')
 }
 
-function rewriteAppRequestHeaders(details = {}) {
+function rewriteAppRequestHeaders(details = {}, remoteOrigin = '') {
   const headers = { ...(details.requestHeaders || {}) }
 
   let target
@@ -37,9 +54,9 @@ function rewriteAppRequestHeaders(details = {}) {
     return headers
   }
 
-  if (isLoopbackRequest(target)) {
+  if (isLoopbackRequest(target) || isRemoteComfyRequest(target, remoteOrigin)) {
     // WebSocket handshakes carry an http(s) Origin, not ws(s).
-    const scheme = target.protocol === 'ws:' ? 'http:' : target.protocol
+    const scheme = target.protocol === 'ws:' ? 'http:' : target.protocol === 'wss:' ? 'https:' : target.protocol
     const originValue = `${scheme}//${target.host}`
     for (const key of Object.keys(headers)) {
       const lower = key.toLowerCase()
@@ -62,6 +79,8 @@ module.exports = {
   REQUEST_HEADER_REWRITE_URLS,
   YOUTUBE_EMBED_APP_REFERER,
   isLoopbackRequest,
+  isRemoteComfyRequest,
+  requestHeaderRewriteUrls,
   isYouTubeEmbedRequest,
   rewriteAppRequestHeaders,
 }

@@ -4,12 +4,15 @@ const path = require('node:path')
 const { constants } = require('node:fs')
 const { createHash } = require('node:crypto')
 const { Blob } = require('node:buffer')
+const { isActiveRemoteOrigin } = require('./comfyRemoteConnection.cjs')
 const extensions = { image: /\.(png|jpg|jpeg|webp|bmp|tif|tiff)$/i, audio: /\.(wav|mp3|flac|ogg|m4a|aac|opus)$/i, video: /\.(mp4|webm|mov|mkv|avi|m4v)$/i }
 const limit = 256 * 1024 * 1024
 const fail = message => Object.assign(new Error(message), { code: 'WORKFLOW_ASSET_INVALID', publicMessage: message })
 function localEndpoint(value) {
   const url = new URL(value)
-  if (url.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw fail('Reference uploads require the configured local ComfyUI connection.')
+  // This computer, or the one ComfyUI on another computer the person switched on in Settings.
+  const remote = isActiveRemoteOrigin(url.origin)
+  if ((url.protocol !== 'http:' && !remote) || !(['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname) || remote) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw fail('Reference uploads require the configured local ComfyUI connection.')
   return url.origin
 }
 async function uploadReceipt(response) {

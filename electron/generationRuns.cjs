@@ -8,6 +8,7 @@
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
+const { isActiveRemoteOrigin } = require('./comfyRemoteConnection.cjs')
 
 const VERSION = 1
 const FILE_NAME = 'velorn-generation-runs-v1.json'
@@ -72,7 +73,8 @@ function endpointValue(value) {
   if (typeof value !== 'string' || value.length > 2048) throw fault('INVALID_ENDPOINT', 'Choose a configured loopback ComfyUI connection.')
   let url
   try { url = new URL(value) } catch { throw fault('INVALID_ENDPOINT', 'Choose a configured loopback ComfyUI connection.') }
-  if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+  // This computer, or the one ComfyUI on another computer the person switched on in Settings.
+  if (!['http:', 'https:'].includes(url.protocol) || !(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || isActiveRemoteOrigin(url.origin))
     || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
     throw fault('INVALID_ENDPOINT', 'Choose a configured loopback ComfyUI connection.')
   }

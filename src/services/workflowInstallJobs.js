@@ -9,6 +9,7 @@
 // Generate tab) running at the same time can interleave progress events —
 // known limitation, the merged numbers stay approximately right.
 import { checkWorkflowDependencies } from './workflowDependencies'
+import { isComfyRemoteActive } from './localComfyConnection'
 import {
   buildWorkflowInstallPlanWithImportedPromotion,
   enrichWorkflowDependencyResult,
@@ -140,6 +141,10 @@ function summarizeInstallJob(job) {
 }
 
 export function startWorkflowInstall({ workflowId, plan, comfyRootPath }) {
+  // ComfyUI on another computer: a download here would land on the wrong computer.
+  if (isComfyRemoteActive()) {
+    throw new Error('ComfyUI is on another computer (Settings > ComfyUI), so Velorn cannot install models or nodes there. Tell the user which files are missing; they install them on that computer.')
+  }
   const api = typeof window !== 'undefined' ? window.electronAPI : null
   if (!api?.installWorkflowSetup) {
     throw new Error('Workflow setup installation is only available in the desktop build.')

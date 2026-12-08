@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, Download, FolderSearch, RotateCw } from 'lucide-react'
-import { checkLocalComfyConnection } from '../../services/localComfyConnection'
+import { checkLocalComfyConnection, isComfyRemoteActive } from '../../services/localComfyConnection'
+import RemoteModelList from '../RemoteModelList'
 import { checkWorkflowDependencies } from '../../services/workflowDependencies'
 import { useWorkflowSetupFlow } from '../../hooks/useWorkflowSetupFlow'
 
@@ -88,12 +89,17 @@ export default function LocalModelSetup({ workflowId, name, about = '', terms = 
   if (connected === false) {
     return (
       <section className={CARD} role="status">
-        <h3 className={TITLE}>ComfyUI isn't running</h3>
-        <p className="mt-1">{name} runs in ComfyUI on your computer. Start ComfyUI from the menu at the top right of Velorn, then check again.</p>
+        <h3 className={TITLE}>{isComfyRemoteActive() ? "Velorn can't reach ComfyUI on the other computer" : "ComfyUI isn't running"}</h3>
+        <p className="mt-1">{isComfyRemoteActive()
+          ? `${name} runs in ComfyUI on the other computer. Check that it is switched on and ComfyUI is running there, then check again.`
+          : `${name} runs in ComfyUI on your computer. Start ComfyUI from the menu at the top right of Velorn, then check again.`}</p>
         <div className="mt-3 flex flex-wrap gap-2">{again}</div>
       </section>
     )
   }
+
+  // ComfyUI on another computer: list what is missing there instead of downloading here.
+  if (flow.mode === 'remote-list') return <RemoteModelList list={flow.remoteList} name={name} onCheckAgain={recheck} />
 
   if (flow.mode === 'needs-restart') {
     return (

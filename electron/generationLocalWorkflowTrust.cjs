@@ -33,7 +33,16 @@ function graphIdentity(workflow) {
   return result
 }
 
+function onThisComputer(endpoint) {
+  try { return ['127.0.0.1', '[::1]', 'localhost'].includes(new URL(endpoint).hostname) } catch { return false }
+}
+
 function localTrustCandidate({ saved, workflow, endpoint, objectInfo }) {
+  // The store below only keeps choices for a ComfyUI on this computer. With
+  // "ComfyUI on another computer" switched on, each run is reviewed instead.
+  if (!onThisComputer(endpoint)) {
+    return { eligible: false, reason: 'A local-workflow choice can only be remembered for ComfyUI on this computer.' }
+  }
   if (saved?.success !== true || saved?.ready !== true || !validWorkflow(saved.workflowId) || !validHash(saved.graphFingerprint)) {
     return { eligible: false, reason: 'Save this workflow to My Workflows to remember a local-workflow choice.' }
   }

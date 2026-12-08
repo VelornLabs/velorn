@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import WorkflowFieldRenderer from './WorkflowFieldRenderer'
 import { formatBytes } from '../../hooks/useWorkflowSetupFlow'
+import RemoteModelList from '../RemoteModelList'
 
 function SetupItemList({ items, diskSpace, insufficientDiskSpace, totalDownloadBytes }) {
   if (!Array.isArray(items) || items.length === 0) return null
@@ -439,6 +440,11 @@ export default function WorkflowDetail({
                 <KeyRound className="h-4 w-4" />
                 Add your Comfy.org API key
               </button>
+            )}
+
+            {/* ComfyUI on another computer: list what is missing there instead of downloading here. */}
+            {setupMode === 'remote-list' && (
+              <div className="mt-2"><RemoteModelList list={setup.remoteList} name={workflow.title || workflow.name || ''} /></div>
             )}
 
             {setupMode === 'manual-only' && (

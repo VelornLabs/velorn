@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import ComfyLauncherLogViewer from './ComfyLauncherLogViewer'
 import ComfyConnectionSetup from './ComfyConnectionSetup'
+import { COMFY_CONNECTION_CHANGED_EVENT, getComfyRemoteSettingSync, hydrateLocalComfyConnection } from '../services/localComfyConnection'
 import { useI18n } from '../i18n/I18nContext'
 
 import {
@@ -78,6 +79,15 @@ function ComfyLauncherChip() {
   const [state, setState] = useState(() => getComfyLauncherSnapshot())
   const [config, setConfig] = useState(() => getComfyLauncherConfig())
   const [open, setOpen] = useState(false)
+  // "ComfyUI on another computer" (Settings): the chip then says so, because
+  // what it normally reports is the ComfyUI on this computer, which is not in use.
+  const [remote, setRemote] = useState(() => getComfyRemoteSettingSync())
+  useEffect(() => {
+    const read = () => setRemote(getComfyRemoteSettingSync())
+    hydrateLocalComfyConnection().then(read).catch(() => {})
+    window.addEventListener(COMFY_CONNECTION_CHANGED_EVENT, read)
+    return () => window.removeEventListener(COMFY_CONNECTION_CHANGED_EVENT, read)
+  }, [])
   const [busy, setBusy] = useState(false)
   const [logs, setLogs] = useState(() => getComfyLauncherLogs())
   const [candidates, setCandidates] = useState([])
@@ -172,13 +182,16 @@ function ComfyLauncherChip() {
 
   const stateStyle = STATE_STYLES[state.state] || STATE_STYLES.unknown
   const connectedExternally = state.ownership === 'external' || state.state === 'external'
-  const stateLabel = connectedExternally
-    ? t('launcherChip.connectedExternally', {}, 'Connected externally')
-    : t(`launcherChip.states.${STATE_STYLES[state.state] ? state.state : 'unknown'}`)
+  const stateLabel = remote.enabled
+    ? t('launcherChip.onAnotherComputer', {}, 'on another computer')
+    : connectedExternally
+      ? t('launcherChip.connectedExternally', {}, 'Connected externally')
+      : t(`launcherChip.states.${STATE_STYLES[state.state] ? state.state : 'unknown'}`)
   const isMacPlatform = window?.electronAPI?.platform === 'darwin'
   const launcherMode = config.launcherMode === 'mac-app' ? 'mac-app' : 'script'
 
   const summary = useMemo(() => {
+    if (remote.enabled) return t('launcherChip.summary.remote', { address: remote.address }, 'Using ComfyUI on another computer ({{address}}). ComfyUI on this computer is not used.')
     if (!available) return t('launcherChip.summary.unavailable')
     if (state.state === 'running' && state.ownership === 'app') {
       const uptime = formatUptime(state.uptimeMs || Math.max(0, Date.now() - state.startedAt))
@@ -197,7 +210,7 @@ function ComfyLauncherChip() {
     if (state.state === 'stopped') return state.statusMessage || 'ComfyUI is stopped.'
     if (state.state === 'idle') return t('launcherChip.summary.notRunning')
     return t('launcherChip.summary.unknown')
-  }, [available, state, connectedExternally, t])
+  }, [available, state, connectedExternally, remote, t])
 
   const wrap = async (action) => {
     setBusy(true)
@@ -272,7 +285,7 @@ function ComfyLauncherChip() {
         className="flex items-center gap-1.5 h-7 px-2.5 mr-1 rounded-md bg-sf-dark-800 hover:bg-sf-dark-700 text-sf-text-primary text-[11px] font-medium transition-colors border border-sf-dark-700"
       >
         <span className={`w-2 h-2 rounded-full ${stateStyle.dot}`} />
-        <span className="whitespace-nowrap">{state.state === 'unknown' ? stateLabel : `ComfyUI ${stateLabel}`}</span>
+        <span className="whitespace-nowrap">{state.state === 'unknown' && !remote.enabled ? stateLabel : `ComfyUI ${stateLabel}`}</span>
         <ChevronDown className="w-3 h-3 text-sf-text-muted" />
       </button>
 
